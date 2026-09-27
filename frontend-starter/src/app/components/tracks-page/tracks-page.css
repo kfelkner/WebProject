@@ -1,5 +1,26 @@
 :host { display: block; }
 
+.filter {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1rem 0;
+}
+
+.filter__controls {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.filter__controls input {
+  min-width: 0;
+  flex: 1;
+}
+
+.button-secondary {
+  color: #17312a;
+  background: #e1ebe7;
+}
+
 .track-card {
   display: flex;
   align-items: flex-start;
@@ -77,6 +98,14 @@
 }
 
 @media (max-width: 520px) {
+  .filter__controls {
+    display: grid;
+  }
+
+  .filter__controls button {
+    width: 100%;
+  }
+
   .track-card {
     display: grid;
   }

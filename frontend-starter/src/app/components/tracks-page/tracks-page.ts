@@ -37,6 +37,7 @@ export class TracksPageComponent implements OnDestroy {
   readonly deletingTrackId = signal<string | null>(null);
   readonly deleteSuccess = signal('');
   readonly title = new FormControl('', { nonNullable: true });
+  readonly filterTitle = new FormControl('', { nonNullable: true });
   file?: File;
 
   private playbackRequest = 0;
@@ -64,7 +65,7 @@ export class TracksPageComponent implements OnDestroy {
   load(): void {
     this.loading.set(true);
     this.error.set('');
-    this.service.list(this.page(), 5).subscribe({
+    this.service.list(this.page(), 5, this.filterTitle.value.trim()).subscribe({
       next: (response) => {
         console.debug('[TracksPage] Pistes chargées', response.items.length);
         this.tracks.set(response.items);
@@ -77,6 +78,24 @@ export class TracksPageComponent implements OnDestroy {
         this.loading.set(false);
       },
     });
+  }
+
+  applyTitleFilter(): void {
+    if (this.loading()) {
+      return;
+    }
+
+    this.page.set(1);
+    this.load();
+  }
+
+  clearTitleFilter(): void {
+    if (!this.filterTitle.value) {
+      return;
+    }
+
+    this.filterTitle.setValue('');
+    this.applyTitleFilter();
   }
 
   deleteTrack(track: Track): void {

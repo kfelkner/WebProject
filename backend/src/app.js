@@ -273,8 +273,15 @@ export function createApp() {
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 5));
       const filter = { ownerId: req.auth.sub };
+      const title = String(req.query.title || "").trim().slice(0, 100);
+      if (title) {
+        const escapedTitle = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        filter.title = { $regex: escapedTitle, $options: "i" };
+      }
 
-      console.log(`[tracks] Lecture page=${page}, limit=${limit}, user=${req.auth.sub}`);
+      console.log(
+        `[tracks] Lecture page=${page}, limit=${limit}, title=${title || "-"}, user=${req.auth.sub}`,
+      );
 
       // La lecture des pistes et le comptage total sont parallélisés pour réduire la latence.
       // on utilise Promise.all pour exécuter les deux opérations en parallèle. 

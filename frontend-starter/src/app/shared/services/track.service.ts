@@ -9,9 +9,9 @@ import { Track } from '../models/track.model';
 export class TrackService {
   private readonly http = inject(HttpClient);
 
-  list(page = 1, limit = 5) {
+  list(page = 1, limit = 5, title = '') {
     return this.http.get<Page<Track>>('/api/tracks', {
-      params: { page, limit },
+      params: { page, limit, title },
     });
   }
 

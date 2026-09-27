@@ -34,6 +34,24 @@
         <h2>Mes pistes</h2>
         <button type="button" (click)="load()" [disabled]="loading()">Actualiser</button>
       </div>
+      <form class="filter" (submit)="$event.preventDefault(); applyTitleFilter()">
+        <label for="title-filter">Filter by title</label>
+        <div class="filter__controls">
+          <input
+            id="title-filter"
+            type="search"
+            placeholder="Search titles"
+            [formControl]="filterTitle" />
+          <button type="submit" [disabled]="loading()">Filter</button>
+          <button
+            type="button"
+            class="button-secondary"
+            (click)="clearTitleFilter()"
+            [disabled]="loading() || !filterTitle.value">
+            Clear
+          </button>
+        </div>
+      </form>
       @if (loading()) {
         <p role="status">Chargement...</p>
       }
