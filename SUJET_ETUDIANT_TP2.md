@@ -1,120 +1,120 @@
-# TP2 — Bibliothèque Upload et Lecture Audio
+# TP2 — Audio Upload and Playback Library
 
-## Objectif
+## Objective
 
-Construire une bibliothèque audio agréable et robuste, en utilisant la pagination serveur et une lecture audio authentifiée.
+Build a pleasant and robust audio library using server-side pagination and authenticated audio playback.
 
-Durée maximale : 2 heures. Le backend fournit déjà les endpoints nécessaires : ne le modifiez pas pour les missions principales.
+Maximum duration: 2 hours. The backend already provides the necessary endpoints: do not modify it for the main tasks.
 
-## Prérequis
+## Prerequisites
 
-Le TP1 doit être fonctionnel. Le backend doit être lancé, le frontend doit utiliser la bonne cible dans `proxy.conf.json`, et le compte de test doit pouvoir se connecter. Préparer quelques fichiers audio libres de droits de moins de 25 Mo. Vous en avez deux dans fichiers-audio-de-test
+TP1 must be functional. The backend must be running, the frontend must use the correct target in `proxy.conf.json`, and the test account must be able to log in. Prepare a few royalty-free audio files smaller than 25 MB. Two are available in `fichiers-audio-de-test`.
 
-Le contrat est : `GET /api/tracks?page=1&limit=5`, `POST /api/tracks` avec les champs multipart `audio` et `title`, et `GET /api/tracks/:id/audio` avec JWT.
+The contract is: `GET /api/tracks?page=1&limit=5`, `POST /api/tracks` with the multipart fields `audio` and `title`, and `GET /api/tracks/:id/audio` with a JWT.
 
-## Déroulement conseillé
+## Suggested schedule
 
-| Temps | Activité | Production attendue |
+| Time | Activity | Expected output |
 |---|---|---|
-| 0:00–0:10 | Vérification du flux d’authentification | utilisateur connecté |
-| 0:10–0:55 | Bibliothèque paginée | pages serveur fonctionnelles |
-| 0:55–1:45 | Upload et lecture audio | piste envoyée et lue |
-| 1:45–2:00 | Cards, erreurs et vérification Network | interface présentable et preuves |
+| 0:00–0:10 | Authentication flow verification | logged-in user |
+| 0:10–0:55 | Paginated library | functional server-side pages |
+| 0:55–1:45 | Audio upload and playback | track uploaded and played |
+| 1:45–2:00 | Cards, errors, and Network verification | presentable interface and evidence |
 
-## Mission 2 — Bibliothèque paginée
+## Task 2 — Paginated library
 
-Le backend fournit déjà `GET /api/tracks?page=1&limit=5`. Ne modifiez pas le backend pour cette mission.
+The backend already provides `GET /api/tracks?page=1&limit=5`. Do not modify the backend for this task.
 
-Implémenter ou vérifier `TrackService.list(page, limit)` afin qu’il transmette réellement `page` et `limit`. Le flux attendu est :
+Implement or verify `TrackService.list(page, limit)` so that it actually passes `page` and `limit`. The expected flow is:
 
 ```text
-composant bibliothèque → TrackService → HttpClient → GET /api/tracks?page=...&limit=...
+library component → TrackService → HttpClient → GET /api/tracks?page=...&limit=...
 ```
 
-Représenter avec des Signals :
+Represent the following with Signals:
 
-- la liste `tracks` ;
-- la page courante `page` ;
-- le nombre total de pages `pages` ;
-- l’état de chargement `loading` ;
-- l’erreur éventuelle.
+- the `tracks` list;
+- the current `page`;
+- the total number of pages, `pages`;
+- the loading state, `loading`;
+- any error.
 
-Afficher les résultats avec `@for`, l’état vide avec `@empty` et le chargement avec `@if`. Ajouter les boutons « Précédent » et « Suivant », désactivés aux bornes.
+Display the results with `@for`, the empty state with `@empty`, and the loading state with `@if`. Add “Previous” and “Next” buttons, disabled at the boundaries.
 
-Après chaque changement de page, effectuer une nouvelle requête HTTP. Il est interdit de récupérer toutes les pistes puis de les découper localement dans Angular.
+After each page change, make a new HTTP request. Fetching all tracks and then slicing them locally in Angular is prohibited.
 
-### AVANCÉ — Angular Material
+### ADVANCED — Angular Material
 
-Utiliser le composant Paginator de la bibliothèque graphique Angular Material. Allez le voir en action sur https://material.angular.dev/components/paginator/overview.
+Use the Paginator component from the Angular Material UI library. See it in action at https://material.angular.dev/components/paginator/overview.
 
-### AVANCÉ — Pagination Mongoose
+### ADVANCED — Mongoose pagination
 
-Cette option est facultative. Il existe un plugin Mongoose très puissant, `aggregate-paginate-v2`, décrit dans les slides Angular dans la partie back-end. Cette tâche consiste à faire en sorte que le backend implémente la pagination à l'aide de ce plugin. Attention, le plugin renvoie au client des données beaucoup plus complètes : il faudra donc également mettre à jour `API_CONTRACT.md` et le frontend.
+This option is optional. There is a powerful Mongoose plugin, `aggregate-paginate-v2`, described in the Angular slides in the back-end section. This task consists of making the backend implement pagination using this plugin. Note that the plugin returns much more complete data to the client, so `API_CONTRACT.md` and the frontend will also need to be updated.
 
-## Mission 3 — Analyse amélioration de l’upload et de la lecture audio
+## Task 3 — Analysis and improvement of audio upload and playback
 
-Le backend et le `frontend-starter` fournissent déjà le mécanisme principal d’upload et de lecture sécurisée. Ne réimplémentez pas ce qui existe déjà et ne modifiez pas le contrat HTTP.
+The backend and `frontend-starter` already provide the main upload and secure playback mechanism. Do not reimplement what already exists and do not modify the HTTP contract.
 
-Commencez par identifier dans quels fichiers et quelles méthodes se trouvent : le choix du fichier, la construction du `FormData`, l’appel HTTP d’upload, la récupération du `Blob`, la création de l’`ObjectURL`, l’affectation au lecteur `<audio>` et la révocation de l’ancienne URL. Expliquez le flux composant → service → `HttpClient` → API, puis API → `Blob` → `ObjectURL` → lecteur audio.
+Begin by identifying which files and methods contain: file selection, `FormData` construction, the upload HTTP call, `Blob` retrieval, `ObjectURL` creation, assignment to the `<audio>` player, and revocation of the previous URL. Explain the component → service → `HttpClient` → API flow, then the API → `Blob` → `ObjectURL` → audio player flow.
 
-Dans l'onglet Network du debugger de votre navigateur, et dans le code, repérez aussi l’intercepteur qui ajoute le JWT à la requête audio. Expliquez pourquoi une URL directement placée dans `src` ne reçoit pas automatiquement ce header.
+In your browser's debugger Network tab and in the code, also locate the interceptor that adds the JWT to the audio request. Explain why a URL placed directly in `src` does not automatically receive this header.
 
-Le backend vérifie déjà que le multipart contient le fichier `audio`, lit le champ `title`, accepte les formats audio prévus et refuse les fichiers de plus de 25 Mo. Identifiez ces contrôles dans le code backend et vérifiez que le frontend construit bien le `FormData` avec exactement `audio` et `title`.
+The backend already checks that the multipart data contains the `audio` file, reads the `title` field, accepts the expected audio formats, and rejects files larger than 25 MB. Identify these checks in the backend code and verify that the frontend correctly builds the `FormData` with exactly `audio` and `title`.
 
-Complétez uniquement ce qui manque côté frontend : effectuer également ces vérifications avant l’appel HTTP, puis afficher un message d’erreur clair si le fichier est invalide. Expliquez pourquoi la validation frontend améliore l’expérience mais ne remplace jamais la validation backend.
+Complete only what is missing on the frontend: also perform these checks before the HTTP call, then display a clear error message if the file is invalid. Explain why frontend validation improves the user experience but can never replace backend validation.
 
-Ajoutez ou complétez uniquement les éléments d’interface manquants pendant l’envoi :
+Add or complete only the interface elements missing during upload:
 
-- afficher un état de chargement ;
-- désactiver le bouton et empêcher les doubles soumissions ;
-- afficher les erreurs du serveur ;
-- afficher un message de succès ;
-- vider le formulaire et recharger la première page après succès.
+- display a loading state;
+- disable the button and prevent duplicate submissions;
+- display server errors;
+- display a success message;
+- clear the form and reload the first page after success.
 
-Présenter les morceaux sous forme de cards responsives et accessibles. Une card peut afficher le titre, le nom original, le format, la taille, la date d’ajout et une action de lecture.
+Present the tracks as responsive and accessible cards. A card may display the title, original name, format, size, date added, and a playback action.
 
-Vérifiez le mécanisme de lecture déjà présent et complétez ce qui manque : afficher le morceau en cours, afficher une erreur audio compréhensible et révoquer l’`ObjectURL` finale à la destruction du composant.  Distinguez le téléchargement complet d’un `Blob`, le buffering du navigateur et le streaming côté serveur.
+Check the existing playback mechanism and complete what is missing: display the current track, display an understandable audio error, and revoke the final `ObjectURL` when the component is destroyed. Distinguish between downloading a complete `Blob`, browser buffering, and server-side streaming.
 
-### Questions sur mémoire buffering et streaming
+### Questions about memory, buffering, and streaming
 
-- Le backend envoie-t-il le fichier entier en mémoire ou peut-il l’envoyer progressivement depuis le disque ?
-- Avec `HttpClient` et `responseType: "blob"`, à quel moment le composant reçoit-il généralement le fichier ?
-- Si la bibliothèque contient 100 morceaux, les 100 fichiers audio sont-ils chargés en mémoire dès l'affichage de la liste ? Justifier la réponse à partir du code.
-- Quelle différence y aurait-il avec 100 éléments `<audio>` utilisant directement une URL HTTP ?
-- Pourquoi l'URL créée par `URL.createObjectURL` doit-elle être révoquée ?
+- Does the backend load the entire file into memory, or can it send it progressively from disk?
+- With `HttpClient` and `responseType: "blob"`, when does the component generally receive the file?
+- If the library contains 100 tracks, are all 100 audio files loaded into memory as soon as the list is displayed? Justify the answer based on the code.
+- What difference would there be with 100 `<audio>` elements using a direct HTTP URL?
+- Why must the URL created by `URL.createObjectURL` be revoked?
 
-## Améliorations facultatives
+## Optional improvements
 
-- barre de progression de l’upload ;
-- suppression avec confirmation via `DELETE /api/tracks/:id` ;
-- rafraîchissement après suppression ;
-- formatage lisible de la taille et de la date ;
-- filtre par titre.
+- upload progress bar;
+- deletion with confirmation via `DELETE /api/tracks/:id`;
+- refresh after deletion;
+- human-readable size and date formatting;
+- title filter.
 
-## AVANCÉ — Image de couverture
+## ADVANCED — Cover image
 
-Ajouter une image de couverture pour chaque morceau. Deux approches sont possibles :
+Add a cover image for each track. Two approaches are possible:
 
-- permettre à l’utilisateur d’uploader une image associée au morceau ;
-- rechercher une image sur le Web, et aussi les autres métadonnées disponibles à partir des tags ID3 ou du nom du fichier (titre, auteur, etc.). Cherchez ce que proposent les tags id3 et quels web services publics peuvent être utilisées pour effectuer cette tâche.
+- allow the user to upload an image associated with the track;
+- search for an image on the Web, as well as other metadata available from ID3 tags or the file name (title, author, etc.). Find out what ID3 tags provide and which public web services can be used for this task.
 
-Cette option nécessite d’identifier les modifications de données et d’API avant toute implémentation. Respecter les règles de sécurité, d’accessibilité et de droits d’utilisation des images.
+This option requires identifying the data and API changes before any implementation. Follow security, accessibility, and image usage rights rules.
 
-## Checkpoint Network
+## Network checkpoint
 
-Vérifier :
+Verify:
 
-- que chaque changement de page modifie le paramètre `page` ;
-- que l’upload est bien multipart et contient `audio` et `title` ;
-- que la réponse de lecture est un flux audio ;
-- qu’une erreur `400` est affichée pour un fichier invalide ;
-- qu’une piste ne peut être lue que par son propriétaire.
+- that each page change modifies the `page` parameter;
+- that the upload is multipart and contains `audio` and `title`;
+- that the playback response is an audio stream;
+- that a `400` error is displayed for an invalid file;
+- that a track can only be played by its owner.
 
-## Livrables TP2
+## TP2 deliverables
 
-- code frontend complété ;
-- cards de bibliothèque lisibles ;
-- capture Network de la pagination ou de l’upload ;
-- capture ou démonstration de la lecture audio authentifiée ;
-- explication écrite du choix `Blob` et `ObjectURL`.
-- réponses aux questions sur mémoire, buffering et streaming audio.
+- completed frontend code;
+- readable library cards;
+- Network capture of pagination or upload;
+- capture or demonstration of authenticated audio playback;
+- written explanation of the choice of `Blob` and `ObjectURL`;
+- answers to the questions about memory, buffering, and audio streaming.
