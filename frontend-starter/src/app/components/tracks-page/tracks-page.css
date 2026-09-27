@@ -41,6 +41,22 @@
   min-width: 0;
 }
 
+.track-card__cover {
+  width: 88px;
+  height: 88px;
+  flex: 0 0 88px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.track-card__cover--placeholder {
+  display: grid;
+  place-items: center;
+  color: white;
+  background: #276c57;
+  font-size: 2rem;
+}
+
 .track-card h3,
 .track-card p {
   margin: 0;
@@ -108,6 +124,12 @@
 
   .track-card {
     display: grid;
+  }
+
+  .track-card__cover {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
   }
 
   .track-card__actions {

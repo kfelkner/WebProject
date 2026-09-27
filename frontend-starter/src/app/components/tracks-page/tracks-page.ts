@@ -20,6 +20,7 @@ export class TracksPageComponent implements OnDestroy {
   private readonly service = inject(TrackService);
 
   @ViewChild('audioInput') private audioInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('coverInput') private coverInput?: ElementRef<HTMLInputElement>;
 
   readonly tracks = signal<Track[]>([]);
   readonly page = signal(1);
@@ -39,9 +40,13 @@ export class TracksPageComponent implements OnDestroy {
   readonly title = new FormControl('', { nonNullable: true });
   readonly filterTitle = new FormControl('', { nonNullable: true });
   file?: File;
+  coverFile?: File;
+  readonly coverUrls = signal<Record<string, string>>({});
 
   private playbackRequest = 0;
+  private coverLoadRequest = 0;
   private readonly maxFileSize = 25 * 1024 * 1024;
+  private readonly maxCoverSize = 5 * 1024 * 1024;
   private readonly allowedAudioTypes = new Set([
     'audio/mpeg',
     'audio/wav',
@@ -49,6 +54,11 @@ export class TracksPageComponent implements OnDestroy {
     'audio/ogg',
     'audio/mp4',
     'audio/x-m4a',
+  ]);
+  private readonly allowedCoverTypes = new Set([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
   ]);
 
   constructor() {
@@ -70,6 +80,7 @@ export class TracksPageComponent implements OnDestroy {
         console.debug('[TracksPage] Pistes chargées', response.items.length);
         this.tracks.set(response.items);
         this.pages.set(response.pages);
+        this.loadCovers(response.items);
         this.loading.set(false);
       },
       error: (error: HttpErrorResponse) => {
@@ -78,6 +89,42 @@ export class TracksPageComponent implements OnDestroy {
         this.loading.set(false);
       },
     });
+  }
+
+  chooseCover(event: Event): void {
+    this.coverFile = (event.target as HTMLInputElement).files?.[0];
+    this.uploadError.set('');
+    this.uploadSuccess.set('');
+  }
+
+  private loadCovers(tracks: Track[]): void {
+    const requestId = ++this.coverLoadRequest;
+    for (const url of Object.values(this.coverUrls())) {
+      URL.revokeObjectURL(url);
+    }
+    this.coverUrls.set({});
+
+    for (const track of tracks) {
+      if (!track.hasCover) {
+        continue;
+      }
+
+      this.service.cover(track.id).subscribe({
+        next: (blob) => {
+          if (requestId !== this.coverLoadRequest) {
+            return;
+          }
+
+          this.coverUrls.update((urls) => ({
+            ...urls,
+            [track.id]: URL.createObjectURL(blob),
+          }));
+        },
+        error: (error: HttpErrorResponse) => {
+          console.error('[TracksPage] Couverture impossible', error);
+        },
+      });
+    }
   }
 
   applyTitleFilter(): void {
@@ -177,9 +224,20 @@ export class TracksPageComponent implements OnDestroy {
       return;
     }
 
+    const cover = this.coverFile;
+    if (cover && cover.size > this.maxCoverSize) {
+      this.uploadError.set('L’image doit faire au maximum 5 Mo.');
+      return;
+    }
+
+    if (cover && !this.allowedCoverTypes.has(cover.type)) {
+      this.uploadError.set('Ce format d’image n’est pas accepté.');
+      return;
+    }
+
     this.uploading.set(true);
     this.uploadProgress.set(0);
-    this.service.upload(file, this.title.value || file.name).subscribe({
+    this.service.upload(file, this.title.value || file.name, cover).subscribe({
       next: (event) => {
         if (event.type === HttpEventType.UploadProgress) {
           if (event.total) {
@@ -195,8 +253,12 @@ export class TracksPageComponent implements OnDestroy {
           console.debug('[TracksPage] Piste envoyée', track.id);
           this.title.setValue('');
           this.file = undefined;
+          this.coverFile = undefined;
           if (this.audioInput) {
             this.audioInput.nativeElement.value = '';
+          }
+          if (this.coverInput) {
+            this.coverInput.nativeElement.value = '';
           }
           this.uploadProgress.set(100);
           this.uploadSuccess.set('Piste envoyée avec succès.');
@@ -280,5 +342,8 @@ export class TracksPageComponent implements OnDestroy {
     this.playbackRequest++;
     const url = this.audioUrl();
     if (url) URL.revokeObjectURL(url);
+    for (const coverUrl of Object.values(this.coverUrls())) {
+      URL.revokeObjectURL(coverUrl);
+    }
   }
 }

@@ -39,6 +39,8 @@ const allowed = new Set([
   "audio/mp4",
   "audio/x-m4a",
 ]);
+const allowedCoverTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_COVER_SIZE = 5 * 1024 * 1024;
 
 /**
  * Crée un jeton JWT contenant uniquement l'identité nécessaire à l'API.
@@ -107,13 +109,21 @@ const upload = multer({
   storage,
   limits: { fileSize: MAX_FILE_SIZE },
   fileFilter: (_request, file, callback) => {
-    // Seuls les types MIME audio demandés dans le sujet sont acceptés.
-    if (allowed.has(file.mimetype)) {
+    const accepted =
+      file.fieldname === "cover"
+        ? allowedCoverTypes.has(file.mimetype)
+        : allowed.has(file.mimetype);
+
+    if (accepted) {
       console.log(`[multer] Type accepté : ${file.mimetype}`);
       return callback(null, true);
     }
 
-    const error = new Error("Format audio non accepté");
+    const error = new Error(
+      file.fieldname === "cover"
+        ? "Format d’image non accepté"
+        : "Format audio non accepté",
+    );
     console.error(`[multer] Type refusé : ${file.mimetype}`, error);
     return callback(error);
   },
@@ -307,6 +317,7 @@ export function createApp() {
       const publicItems = items.map((track) => ({
         ...track,
         id: String(track._id),
+        hasCover: Boolean(track.coverMimeType),
         _id: undefined,
       }));
 
@@ -329,33 +340,48 @@ export function createApp() {
 
   /**
    * Reçoit le champ multipart audio et le champ texte title.
-   * upload.single("audio") traite un seul fichier et le place dans req.file,
+   * upload.fields() traite les champs audio et cover et les place dans req.files,
    * tandis que req.body.title contient le champ texte associé.
    * C'est ici qu'est fait l'upload de fichiers sur le serveur. 
    * Le middleware auth vérifie le JWT avant d'accepter l'upload.
-   * Le middleware upload.single("audio") traite le fichier audio envoyé dans le champ "audio" du formulaire
-   * ou de l'appel depuis le frontend avec un objet FormData.
+   * Le middleware traite le fichier audio envoyé dans le champ "audio" et,
+   * facultativement, l'image envoyée dans le champ "cover".
    * Si le fichier est accepté, il est stocké sur le disque et ses métadonnées sont enregistrées 
    * dans MongoDB.
    */
   app.post(
     "/api/tracks",
     auth,
-    upload.single("audio"),
+    upload.fields([
+      { name: "audio", maxCount: 1 },
+      { name: "cover", maxCount: 1 },
+    ]),
     async (req, res, next) => {
       try {
-        if (!req.file) {
+        const audioFile = req.files?.audio?.[0];
+        const coverFile = req.files?.cover?.[0];
+
+        if (!audioFile) {
           console.warn(`[tracks] Upload sans fichier par ${req.auth.sub}`);
           return res.status(400).json({ message: "Fichier audio requis" });
+        }
+        if (coverFile && coverFile.size > MAX_COVER_SIZE) {
+          await fsPromises.unlink(coverFile.path);
+          await fsPromises.unlink(audioFile.path);
+          return res
+            .status(400)
+            .json({ message: "L’image de couverture doit faire au maximum 5 Mo" });
         }
 
         const track = await Track.create({
           ownerId: req.auth.sub,
-          title: req.body.title || req.file.originalname,
-          originalName: req.file.originalname,
-          storedName: req.file.filename,
-          mimeType: req.file.mimetype,
-          size: req.file.size,
+          title: req.body.title || audioFile.originalname,
+          originalName: audioFile.originalname,
+          storedName: audioFile.filename,
+          mimeType: audioFile.mimetype,
+          size: audioFile.size,
+          coverStoredName: coverFile?.filename,
+          coverMimeType: coverFile?.mimetype,
         });
 
         console.log(`[tracks] Upload enregistré : ${track.id}`);
@@ -365,16 +391,17 @@ export function createApp() {
 
         // Si MongoDB échoue après l'écriture sur disque, on tente de nettoyer
         // le fichier orphelin. L'erreur de nettoyage est elle aussi loguée.
-        if (req.file) {
-          const uploadedPath = path.join(UPLOADS, req.file.filename);
+        const uploadedFiles = [
+          ...(req.files?.audio || []),
+          ...(req.files?.cover || []),
+        ];
+        for (const uploadedFile of uploadedFiles) {
+          const uploadedPath = path.join(UPLOADS, uploadedFile.filename);
           try {
             await fsPromises.unlink(uploadedPath);
             console.log(`[tracks] Fichier temporaire supprimé : ${uploadedPath}`);
           } catch (cleanupError) {
-            console.error(
-              `[tracks] Impossible de supprimer le fichier temporaire ${uploadedPath}`,
-              cleanupError,
-            );
+            console.error(`[tracks] Impossible de supprimer le fichier temporaire ${uploadedPath}`, cleanupError);
           }
         }
         next(error);
@@ -406,8 +433,34 @@ export function createApp() {
         }
         console.log(`[tracks] Audio envoyé : ${track.id}`);
       });
+
     } catch (error) {
       console.error("[tracks] Erreur de préparation du flux audio", error);
+      next(error);
+    }
+  });
+
+  /** Envoie la couverture après vérification de sa propriété. */
+  app.get("/api/tracks/:id/cover", auth, async (req, res, next) => {
+    try {
+      const track = await Track.findOne({
+        _id: req.params.id,
+        ownerId: req.auth.sub,
+      }).select("+coverStoredName");
+
+      if (!track?.coverStoredName) {
+        return res.status(404).json({ message: "Image de couverture inconnue" });
+      }
+
+      res.type(track.coverMimeType);
+      res.sendFile(path.join(UPLOADS, track.coverStoredName), (error) => {
+        if (error) {
+          console.error(`[tracks] Erreur d'envoi de couverture ${track.id}`, error);
+          if (!res.headersSent) next(error);
+        }
+      });
+    } catch (error) {
+      console.error("[tracks] Erreur de préparation de la couverture", error);
       next(error);
     }
   });
@@ -418,7 +471,7 @@ export function createApp() {
       const track = await Track.findOneAndDelete({
         _id: req.params.id,
         ownerId: req.auth.sub,
-      }).select("+storedName");
+      }).select("+storedName +coverStoredName");
 
       if (!track) {
         console.warn(`[tracks] Suppression impossible : ${req.params.id}`);
@@ -438,6 +491,19 @@ export function createApp() {
         });
       }
 
+      if (track.coverStoredName) {
+        const coverPath = path.join(UPLOADS, track.coverStoredName);
+        try {
+          await fsPromises.unlink(coverPath);
+          console.log(`[tracks] Couverture supprimée : ${coverPath}`);
+        } catch (error) {
+          console.error(`[tracks] Couverture non supprimée : ${coverPath}`, error);
+          return res.status(500).json({
+            message: "Piste supprimée, mais image de couverture non supprimée",
+          });
+        }
+      }
+
       res.status(204).end();
     } catch (error) {
       console.error("[tracks] Erreur de suppression", error);
@@ -451,7 +517,8 @@ export function createApp() {
 
     if (
       error instanceof multer.MulterError ||
-      error?.message === "Format audio non accepté"
+      error?.message === "Format audio non accepté" ||
+      error?.message === "Format d’image non accepté"
     ) {
       return res.status(400).json({ message: error.message });
     }

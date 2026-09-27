@@ -10,6 +10,7 @@
       <h2>Importer</h2>
       <label>Titre<input [formControl]="title" /></label>
       <label>Fichier audio<input #audioInput type="file" accept="audio/*" (change)="choose($event)" /></label>
+      <label>Cover image (optional)<input #coverInput type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseCover($event)" /></label>
       @if (uploadError()) {
         <p role="alert">{{ uploadError() }}</p>
       }
@@ -63,6 +64,14 @@
       }
       @for (track of tracks(); track track.id) {
         <article class="track-card" [class.is-playing]="currentTrack()?.id === track.id">
+          @if (coverUrls()[track.id]; as coverUrl) {
+            <img
+              class="track-card__cover"
+              [src]="coverUrl"
+              [alt]="'Cover image for ' + track.title" />
+          } @else {
+            <div class="track-card__cover track-card__cover--placeholder" aria-hidden="true">♪</div>
+          }
           <div class="track-card__content">
             <h3>{{ track.title }}</h3>
             <p class="track-card__filename">{{ track.originalName }}</p>

@@ -15,10 +15,17 @@ export class TrackService {
     });
   }
 
-  upload(file: File, title: string): Observable<HttpEvent<Track>> {
+  upload(
+    file: File,
+    title: string,
+    cover?: File,
+  ): Observable<HttpEvent<Track>> {
     const body = new FormData();
     body.append('audio', file);
     body.append('title', title);
+    if (cover) {
+      body.append('cover', cover);
+    }
     return this.http.post<Track>('/api/tracks', body, {
       observe: 'events',
       reportProgress: true,
@@ -27,6 +34,12 @@ export class TrackService {
 
   audio(id: string) {
     return this.http.get(`/api/tracks/${id}/audio`, {
+      responseType: 'blob',
+    });
+  }
+
+  cover(id: string) {
+    return this.http.get(`/api/tracks/${id}/cover`, {
       responseType: 'blob',
     });
   }

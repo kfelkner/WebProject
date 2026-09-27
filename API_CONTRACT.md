@@ -12,13 +12,15 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 | GET | `/users/me` | JWT | `200 User` |
 | PUT | `/users/me` | `{name}` + JWT | `200 User` |
 | GET | `/tracks?page=1&limit=5&title=demo` | JWT | `Page<Track>` |
-| POST | `/tracks` | multipart : `audio`, `title` | `201 Track` |
+| POST | `/tracks` | multipart : `audio`, `title`, `cover` (optional) | `201 Track` |
 | GET | `/tracks/:id/audio` | JWT | flux audio |
+| GET | `/tracks/:id/cover` | JWT | image de couverture |
 | DELETE | `/tracks/:id` | JWT | `204` (bonus) |
 
 `Page<Track>` contient `items`, `page`, `limit`, `total` et `pages`. Le paramètre
 optionnel `title` filtre les titres sans tenir compte de la casse et reste
-compatible avec la pagination serveur. Formats acceptés : MP3, WAV, OGG et M4A,
+compatible avec la pagination serveur. Le champ `cover` est optionnel et accepte
+JPEG, PNG ou WebP jusqu’à 5 Mo. Formats audio acceptés : MP3, WAV, OGG et M4A,
 25 Mo maximum.
 
 Erreurs courantes : `400` validation, `401` authentification, `404` ressource, `409` email déjà utilisé.
