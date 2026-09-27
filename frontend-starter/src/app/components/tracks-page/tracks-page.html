@@ -9,8 +9,19 @@
     <article class="card">
       <h2>Importer</h2>
       <label>Titre<input [formControl]="title" /></label>
-      <label>Fichier audio<input type="file" accept="audio/*" (change)="choose($event)" /></label>
-      <button type="button" (click)="upload()" [disabled]="!file">Envoyer</button>
+      <label>Fichier audio<input #audioInput type="file" accept="audio/*" (change)="choose($event)" /></label>
+      @if (uploadError()) {
+        <p role="alert">{{ uploadError() }}</p>
+      }
+      @if (uploadSuccess()) {
+        <p role="status">{{ uploadSuccess() }}</p>
+      }
+      @if (uploading()) {
+        <p role="status">Envoi en cours...</p>
+      }
+      <button type="button" (click)="upload()" [disabled]="!file || uploading()">
+        {{ uploading() ? 'Envoi...' : 'Envoyer' }}
+      </button>
     </article>
 
     <article class="card">
