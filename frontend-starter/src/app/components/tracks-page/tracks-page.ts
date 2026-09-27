@@ -34,6 +34,8 @@ export class TracksPageComponent implements OnDestroy {
   readonly currentTrack = signal<Track | null>(null);
   readonly audioLoading = signal(false);
   readonly audioError = signal('');
+  readonly deletingTrackId = signal<string | null>(null);
+  readonly deleteSuccess = signal('');
   readonly title = new FormControl('', { nonNullable: true });
   file?: File;
 
@@ -73,6 +75,47 @@ export class TracksPageComponent implements OnDestroy {
         console.error('[TracksPage] Chargement impossible', error);
         this.error.set(error.error?.message || 'Unable to load your tracks.');
         this.loading.set(false);
+      },
+    });
+  }
+
+  deleteTrack(track: Track): void {
+    if (
+      this.deletingTrackId() ||
+      !window.confirm(`Delete "${track.title}"? This cannot be undone.`)
+    ) {
+      return;
+    }
+
+    this.error.set('');
+    this.deleteSuccess.set('');
+    this.deletingTrackId.set(track.id);
+
+    this.service.delete(track.id).subscribe({
+      next: () => {
+        console.debug('[TracksPage] Piste supprimée', track.id);
+        if (this.currentTrack()?.id === track.id) {
+          this.playbackRequest++;
+          const url = this.audioUrl();
+          if (url) URL.revokeObjectURL(url);
+          this.audioUrl.set('');
+          this.currentTrack.set(null);
+          this.audioError.set('');
+          this.audioLoading.set(false);
+        }
+
+        if (this.tracks().length === 1 && this.page() > 1) {
+          this.page.update((page) => page - 1);
+        }
+
+        this.deleteSuccess.set('Track deleted successfully.');
+        this.deletingTrackId.set(null);
+        this.load();
+      },
+      error: (error: HttpErrorResponse) => {
+        console.error('[TracksPage] Suppression impossible', error);
+        this.error.set(error.error?.message || 'Unable to delete this track.');
+        this.deletingTrackId.set(null);
       },
     });
   }

@@ -40,6 +40,9 @@
       @if (error()) {
         <p role="alert">{{ error() }}</p>
       }
+      @if (deleteSuccess()) {
+        <p role="status">{{ deleteSuccess() }}</p>
+      }
       @for (track of tracks(); track track.id) {
         <article class="track-card" [class.is-playing]="currentTrack()?.id === track.id">
           <div class="track-card__content">
@@ -60,14 +63,24 @@
               </div>
             </dl>
           </div>
-          <button
-            type="button"
-            (click)="play(track)"
-            [disabled]="audioLoading()"
-            [attr.aria-label]="'Play ' + track.title"
-            [attr.aria-pressed]="currentTrack()?.id === track.id">
-            {{ currentTrack()?.id === track.id ? 'Playing' : 'Play' }}
-          </button>
+          <div class="track-card__actions">
+            <button
+              type="button"
+              (click)="play(track)"
+              [disabled]="audioLoading() || deletingTrackId() !== null"
+              [attr.aria-label]="'Play ' + track.title"
+              [attr.aria-pressed]="currentTrack()?.id === track.id">
+              {{ currentTrack()?.id === track.id ? 'Playing' : 'Play' }}
+            </button>
+            <button
+              type="button"
+              class="button-danger"
+              (click)="deleteTrack(track)"
+              [disabled]="deletingTrackId() !== null"
+              [attr.aria-label]="'Delete ' + track.title">
+              {{ deletingTrackId() === track.id ? 'Deleting...' : 'Delete' }}
+            </button>
+          </div>
         </article>
       } @empty {
         <p>Aucune piste.</p>

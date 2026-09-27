@@ -58,9 +58,22 @@
   font-size: 0.9rem;
 }
 
-.track-card button {
+.track-card__actions {
+  display: flex;
   flex: 0 0 auto;
+  gap: 0.5rem;
+}
+
+.track-card button {
   min-width: 5rem;
+}
+
+.track-card__actions button {
+  flex: 0 0 auto;
+}
+
+.button-danger {
+  background: #a33;
 }
 
 @media (max-width: 520px) {
@@ -68,7 +81,11 @@
     display: grid;
   }
 
-  .track-card button {
+  .track-card__actions {
+    display: grid;
+  }
+
+  .track-card__actions button {
     width: 100%;
   }
 }
