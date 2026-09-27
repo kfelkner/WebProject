@@ -1,4 +1,11 @@
-import { Component, ElementRef, inject, signal, ViewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  inject,
+  OnDestroy,
+  signal,
+  ViewChild,
+} from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Track } from '../../shared/models/track.model';
@@ -9,7 +16,7 @@ import { TrackService } from '../../shared/services/track.service';
   templateUrl: './tracks-page.html',
   styleUrl: './tracks-page.css',
 })
-export class TracksPageComponent {
+export class TracksPageComponent implements OnDestroy {
   private readonly service = inject(TrackService);
 
   @ViewChild('audioInput') private audioInput?: ElementRef<HTMLInputElement>;
@@ -23,9 +30,13 @@ export class TracksPageComponent {
   readonly uploadError = signal('');
   readonly uploadSuccess = signal('');
   readonly audioUrl = signal('');
+  readonly currentTrack = signal<Track | null>(null);
+  readonly audioLoading = signal(false);
+  readonly audioError = signal('');
   readonly title = new FormControl('', { nonNullable: true });
   file?: File;
 
+  private playbackRequest = 0;
   private readonly maxFileSize = 25 * 1024 * 1024;
   private readonly allowedAudioTypes = new Set([
     'audio/mpeg',
@@ -128,14 +139,44 @@ export class TracksPageComponent {
   }
 
   play(track: Track): void {
+    const requestId = ++this.playbackRequest;
+    this.audioLoading.set(true);
+    this.audioError.set('');
+
     this.service.audio(track.id).subscribe({
       next: (blob) => {
+        if (requestId !== this.playbackRequest) {
+          return;
+        }
+
         console.debug('[TracksPage] Audio chargé', track.id);
         const previousUrl = this.audioUrl();
         if (previousUrl) URL.revokeObjectURL(previousUrl);
+        this.currentTrack.set(track);
         this.audioUrl.set(URL.createObjectURL(blob));
+        this.audioLoading.set(false);
       },
-      error: (error) => console.error('[TracksPage] Lecture impossible', error),
+      error: (error: HttpErrorResponse) => {
+        if (requestId !== this.playbackRequest) {
+          return;
+        }
+
+        console.error('[TracksPage] Lecture impossible', error);
+        this.audioError.set(
+          error.error?.message || 'Impossible de charger cet audio.',
+        );
+        this.audioLoading.set(false);
+      },
     });
+  }
+
+  onAudioError(): void {
+    this.audioError.set('Le navigateur ne peut pas lire cet audio.');
+  }
+
+  ngOnDestroy(): void {
+    this.playbackRequest++;
+    const url = this.audioUrl();
+    if (url) URL.revokeObjectURL(url);
   }
 }

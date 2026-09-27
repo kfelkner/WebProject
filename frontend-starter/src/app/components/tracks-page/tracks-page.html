@@ -41,7 +41,13 @@
             <b>{{ track.title }}</b>
             <small>{{ track.originalName }} · {{ track.size }} Ko</small>
           </div>
-          <button type="button" (click)="play(track)" [attr.aria-label]="'Lire ' + track.title">▶</button>
+          <button
+            type="button"
+            (click)="play(track)"
+            [disabled]="audioLoading()"
+            [attr.aria-label]="'Lire ' + track.title">
+            {{ audioLoading() ? '...' : '▶' }}
+          </button>
         </div>
       } @empty {
         <p>Aucune piste.</p>
@@ -51,8 +57,15 @@
         <span>Page {{ page() }} / {{ pages() }}</span>
         <button type="button" (click)="go(page() + 1)" [disabled]="loading() || page() === pages()">Suiv.</button>
       </div>
+      @if (audioLoading()) {
+        <p role="status">Chargement de l’audio...</p>
+      }
+      @if (audioError()) {
+        <p role="alert">{{ audioError() }}</p>
+      }
       @if (audioUrl()) {
-        <audio [src]="audioUrl()" controls autoplay></audio>
+        <p>Lecture en cours : {{ currentTrack()?.title }}</p>
+        <audio [src]="audioUrl()" controls autoplay (error)="onAudioError()"></audio>
       }
     </article>
   </div>
