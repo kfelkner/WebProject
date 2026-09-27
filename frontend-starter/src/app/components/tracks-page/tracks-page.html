@@ -36,19 +36,34 @@
         <p role="alert">{{ error() }}</p>
       }
       @for (track of tracks(); track track.id) {
-        <div class="track">
-          <div>
-            <b>{{ track.title }}</b>
-            <small>{{ track.originalName }} · {{ track.size }} Ko</small>
+        <article class="track-card" [class.is-playing]="currentTrack()?.id === track.id">
+          <div class="track-card__content">
+            <h3>{{ track.title }}</h3>
+            <p class="track-card__filename">{{ track.originalName }}</p>
+            <dl class="track-card__metadata">
+              <div>
+                <dt>Format</dt>
+                <dd>{{ track.mimeType }}</dd>
+              </div>
+              <div>
+                <dt>Size</dt>
+                <dd>{{ formatSize(track.size) }}</dd>
+              </div>
+              <div>
+                <dt>Added</dt>
+                <dd>{{ formatDate(track.createdAt) }}</dd>
+              </div>
+            </dl>
           </div>
           <button
             type="button"
             (click)="play(track)"
             [disabled]="audioLoading()"
-            [attr.aria-label]="'Lire ' + track.title">
-            {{ audioLoading() ? '...' : '▶' }}
+            [attr.aria-label]="'Play ' + track.title"
+            [attr.aria-pressed]="currentTrack()?.id === track.id">
+            {{ currentTrack()?.id === track.id ? 'Playing' : 'Play' }}
           </button>
-        </div>
+        </article>
       } @empty {
         <p>Aucune piste.</p>
       }

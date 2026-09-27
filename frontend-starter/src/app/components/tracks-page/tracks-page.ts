@@ -174,6 +174,30 @@ export class TracksPageComponent implements OnDestroy {
     this.audioError.set('Le navigateur ne peut pas lire cet audio.');
   }
 
+  formatSize(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+
+    const units = ['KB', 'MB', 'GB'];
+    let value = bytes / 1024;
+    let unitIndex = 0;
+
+    while (value >= 1024 && unitIndex < units.length - 1) {
+      value /= 1024;
+      unitIndex++;
+    }
+
+    return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unitIndex]}`;
+  }
+
+  formatDate(date: string): string {
+    return new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(date));
+  }
+
   ngOnDestroy(): void {
     this.playbackRequest++;
     const url = this.audioUrl();

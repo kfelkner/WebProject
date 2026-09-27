@@ -1,1 +1,74 @@
 :host { display: block; }
+
+.track-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid #e1ebe7;
+  border-radius: 12px;
+  background: #fbfdfc;
+}
+
+.track-card.is-playing {
+  border-color: #1d755e;
+  box-shadow: 0 0 0 2px #1d755e26;
+}
+
+.track-card__content {
+  min-width: 0;
+}
+
+.track-card h3,
+.track-card p {
+  margin: 0;
+}
+
+.track-card h3 {
+  overflow-wrap: anywhere;
+}
+
+.track-card__filename {
+  margin-top: 0.25rem !important;
+  overflow-wrap: anywhere;
+  color: #61756f;
+}
+
+.track-card__metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  margin: 0.75rem 0 0;
+}
+
+.track-card__metadata div {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.track-card__metadata dt {
+  color: #61756f;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
+.track-card__metadata dd {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.track-card button {
+  flex: 0 0 auto;
+  min-width: 5rem;
+}
+
+@media (max-width: 520px) {
+  .track-card {
+    display: grid;
+  }
+
+  .track-card button {
+    width: 100%;
+  }
+}
