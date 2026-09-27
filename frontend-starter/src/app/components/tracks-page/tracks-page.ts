@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Track } from '../../shared/models/track.model';
 import { TrackService } from '../../shared/services/track.service';
@@ -15,6 +16,7 @@ export class TracksPageComponent {
   readonly page = signal(1);
   readonly pages = signal(1);
   readonly loading = signal(false);
+  readonly error = signal('');
   readonly audioUrl = signal('');
   readonly title = new FormControl('', { nonNullable: true });
   file?: File;
@@ -30,22 +32,33 @@ export class TracksPageComponent {
 
   load(): void {
     this.loading.set(true);
-    this.service.list(this.page()).subscribe({
+    this.error.set('');
+    this.service.list(this.page(), 5).subscribe({
       next: (response) => {
         console.debug('[TracksPage] Pistes chargées', response.items.length);
         this.tracks.set(response.items);
         this.pages.set(response.pages);
         this.loading.set(false);
       },
-      error: (error) => {
+      error: (error: HttpErrorResponse) => {
         console.error('[TracksPage] Chargement impossible', error);
+        this.error.set(error.error?.message || 'Unable to load your tracks.');
         this.loading.set(false);
       },
     });
   }
 
-  go(page: number): void {
-    this.page.set(page);
+  go(targetPage: number): void {
+    if (
+      targetPage < 1 ||
+      targetPage > this.pages() ||
+      targetPage === this.page() ||
+      this.loading()
+    ) {
+      return;
+    }
+
+    this.page.set(targetPage);
     this.load();
   }
 

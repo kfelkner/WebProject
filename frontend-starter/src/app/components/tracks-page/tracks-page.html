@@ -16,10 +16,13 @@
     <article class="card">
       <div class="row">
         <h2>Mes pistes</h2>
-        <button type="button" (click)="load()">Actualiser</button>
+        <button type="button" (click)="load()" [disabled]="loading()">Actualiser</button>
       </div>
       @if (loading()) {
-        <p>Chargement…</p>
+        <p role="status">Chargement...</p>
+      }
+      @if (error()) {
+        <p role="alert">{{ error() }}</p>
       }
       @for (track of tracks(); track track.id) {
         <div class="track">
@@ -33,9 +36,9 @@
         <p>Aucune piste.</p>
       }
       <div class="pager">
-        <button type="button" (click)="go(page() - 1)" [disabled]="page() === 1">Préc.</button>
+        <button type="button" (click)="go(page() - 1)" [disabled]="loading() || page() === 1">Préc.</button>
         <span>Page {{ page() }} / {{ pages() }}</span>
-        <button type="button" (click)="go(page() + 1)" [disabled]="page() === pages()">Suiv.</button>
+        <button type="button" (click)="go(page() + 1)" [disabled]="loading() || page() === pages()">Suiv.</button>
       </div>
       @if (audioUrl()) {
         <audio [src]="audioUrl()" controls autoplay></audio>
