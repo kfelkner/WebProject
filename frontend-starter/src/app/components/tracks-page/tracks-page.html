@@ -17,7 +17,12 @@
         <p role="status">{{ uploadSuccess() }}</p>
       }
       @if (uploading()) {
-        <p role="status">Envoi en cours...</p>
+        <p role="status">Envoi en cours... {{ uploadProgress() }}%</p>
+        <progress
+          max="100"
+          [value]="uploadProgress()"
+          [attr.aria-label]="'Upload progress: ' + uploadProgress() + '%'">
+        </progress>
       }
       <button type="button" (click)="upload()" [disabled]="!file || uploading()">
         {{ uploading() ? 'Envoi...' : 'Envoyer' }}

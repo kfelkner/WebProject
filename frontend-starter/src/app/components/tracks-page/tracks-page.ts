@@ -6,7 +6,7 @@ import {
   signal,
   ViewChild,
 } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Track } from '../../shared/models/track.model';
 import { TrackService } from '../../shared/services/track.service';
@@ -27,6 +27,7 @@ export class TracksPageComponent implements OnDestroy {
   readonly loading = signal(false);
   readonly error = signal('');
   readonly uploading = signal(false);
+  readonly uploadProgress = signal(0);
   readonly uploadError = signal('');
   readonly uploadSuccess = signal('');
   readonly audioUrl = signal('');
@@ -115,24 +116,39 @@ export class TracksPageComponent implements OnDestroy {
     }
 
     this.uploading.set(true);
+    this.uploadProgress.set(0);
     this.service.upload(file, this.title.value || file.name).subscribe({
-      next: (track) => {
-        console.debug('[TracksPage] Piste envoyée', track.id);
-        this.title.setValue('');
-        this.file = undefined;
-        if (this.audioInput) {
-          this.audioInput.nativeElement.value = '';
+      next: (event) => {
+        if (event.type === HttpEventType.UploadProgress) {
+          if (event.total) {
+            this.uploadProgress.set(
+              Math.round((event.loaded / event.total) * 100),
+            );
+          }
+          return;
         }
-        this.uploadSuccess.set('Piste envoyée avec succès.');
-        this.page.set(1);
-        this.uploading.set(false);
-        this.load();
+
+        if (event.type === HttpEventType.Response && event.body) {
+          const track = event.body;
+          console.debug('[TracksPage] Piste envoyée', track.id);
+          this.title.setValue('');
+          this.file = undefined;
+          if (this.audioInput) {
+            this.audioInput.nativeElement.value = '';
+          }
+          this.uploadProgress.set(100);
+          this.uploadSuccess.set('Piste envoyée avec succès.');
+          this.page.set(1);
+          this.uploading.set(false);
+          this.load();
+        }
       },
       error: (error: HttpErrorResponse) => {
         console.error('[TracksPage] Envoi impossible', error);
         this.uploadError.set(
           error.error?.message || 'Impossible d’envoyer la piste.',
         );
+        this.uploadProgress.set(0);
         this.uploading.set(false);
       },
     });
