@@ -1,132 +1,132 @@
-# TP3 — Fiabilisation et enrichissement du frontend
+# TP3 — Frontend Reliability and Enhancement
 
-## Objectif
+## Objective
 
-Faire évoluer une application Angular existante sans casser les fonctionnalités des TP1 et TP2. Vous allez ajouter une fonctionnalité métier, gérer une opération asynchrone plus précisément et écrire des tests automatisés.
+Evolve an existing Angular application without breaking the functionality from TP1 and TP2. You will add a business feature, handle an asynchronous operation more precisely, and write automated tests.
 
-Durée maximale : 2 heures. Travail en binôme. L’usage d’un assistant IA est autorisé, mais chaque membre doit pouvoir expliquer le code et les tests produits.
+Maximum duration: 2 hours. Work in pairs. The use of an AI assistant is permitted, but each member must be able to explain the code and tests produced.
 
-## Prérequis
+## Prerequisites
 
-Les TP1 et TP2 doivent être fonctionnels : connexion, profil, pagination, upload et lecture audio. Le backend fourni reste inchangé pour les missions obligatoires.
+TP1 and TP2 must be functional: login, profile, pagination, upload, and audio playback. The provided backend remains unchanged for the mandatory tasks.
 
-Relire `API_CONTRACT.md`. Les flux étudiés dans ce TP sont :
+Review `API_CONTRACT.md`. The flows studied in this TP are:
 
 ```text
-card de piste → TrackService → HttpClient → DELETE /api/tracks/:id
-formulaire d’upload → TrackService → HttpClient → événements de progression
-tests → services/composants isolés → réponses HTTP simulées
+track card → TrackService → HttpClient → DELETE /api/tracks/:id
+upload form → TrackService → HttpClient → progress events
+tests → isolated services/components → simulated HTTP responses
 ```
 
-## Déroulement conseillé
+## Suggested schedule
 
-| Temps | Activité | Production attendue |
+| Time | Activity | Expected outcome |
 |---|---|---|
-| 0:00–0:15 | Lecture du code et des tests existants | manques identifiés |
-| 0:15–0:50 | Suppression d’une piste | suppression confirmée et interface rafraîchie |
-| 0:50–1:20 | Progression de l’upload | pourcentage et états visibles |
-| 1:20–1:50 | Tests automatisés | tests reproductibles |
-| 1:50–2:00 | Build, Network et restitution | preuves finales |
+| 0:00–0:15 | Review of the existing code and tests | Gaps identified |
+| 0:15–0:50 | Deleting a track | Deletion confirmed and interface refreshed |
+| 0:50–1:20 | Upload progress | Percentage and states visible |
+| 1:20–1:50 | Automated tests | Reproducible tests |
+| 1:50–2:00 | Build, Network, and presentation | Final evidence |
 
-## Mission 5 — Suppression d’une piste
+## Mission 5 — Deleting a Track
 
-Le backend fournit déjà l’endpoint suivant :
+The backend already provides the following endpoint:
 
 ```http
 DELETE /api/tracks/:id
 ```
 
-Ajouter côté frontend :
+Add the following on the frontend:
 
-- une action « Supprimer » dans chaque card ;
-- une confirmation avant suppression ;
-- un état de suppression pour éviter les doubles clics ;
-- un message de succès ou d’erreur (composant Angular SnackBar);
-- Mise à jour du contenu de la page après suppression ;
-- la gestion du cas où la piste n’existe plus (elle est affichée à l'écran mais a été supprimée entre temps, par exemple dans un autre onglet) ou n’appartient pas à l’utilisateur.
+- a “Delete” action in each card;
+- a confirmation before deletion;
+- a deletion state to prevent double-clicks;
+- a success or error message (Angular SnackBar component);
+- update the page content after deletion;
+- handling of the case where the track no longer exists (it is displayed on screen but was deleted in the meantime, for example in another tab) or does not belong to the user.
 
-Identifier d’abord le composant et le service concernés. Le composant ne doit pas appeler directement `HttpClient` : l’appel doit passer par `TrackService`.
+First identify the relevant component and service. The component must not call `HttpClient` directly: the call must go through `TrackService`.
 
-Expliquer pourquoi le guard Angular et l’interface ne suffisent pas à sécuriser la suppression. C’est le backend qui vérifie réellement le JWT et le propriétaire de la piste.
+Explain why the Angular guard and the interface are not sufficient to secure deletion. The backend is what actually verifies the JWT and the track owner.
 
-## Mission 6 — Progression de l’upload
+## Mission 6 — Upload Progress
 
-Faire évoluer l’upload existant pour afficher sa progression. Utiliser les événements HTTP Angular et distinguer au minimum :
+Adapt the existing upload to display its progress. Use Angular HTTP events and distinguish at least:
 
-- l’absence d’upload en cours ;
-- l’upload en cours avec un pourcentage ;
-- la réussite ;
-- l’échec.
+- no upload in progress;
+- upload in progress with a percentage;
+- success;
+- failure.
 
-Pendant l’envoi, désactiver les contrôles concernés et empêcher une seconde soumission. Ne jamais afficher le mot de passe ni le JWT dans la console ou dans l’interface.
+During the upload, disable the relevant controls and prevent a second submission. Never display the password or JWT in the console or interface.
 
-Expliquer pourquoi un upload avec progression ne se traite pas exactement comme une requête HTTP qui émet uniquement une réponse finale.
+Explain why an upload with progress cannot be handled exactly like an HTTP request that emits only a final response.
 
-## Mission 7 — Tests automatisés
+## Mission 7 — Automated Tests
 
-Le frontend-starter ne fournit pas encore de véritable suite de tests de composants et de services. Le backend contient seulement des tests de santé et de schéma. Ajoutez des tests ciblés, sans remplacer les tests existants.
+The frontend starter does not yet provide a real component and service test suite. The backend contains only health and schema tests. Add focused tests without replacing the existing tests.
 
-### Tests frontend obligatoires
+### Required Frontend Tests
 
-Écrire au moins trois tests parmi les suivants :
+Write at least three tests from the following list:
 
-- `AuthService.login()` utilise `POST /api/auth/login` avec le bon corps ;
-- `TrackService.list()` transmet `page` et `limit` ;
-- l’intercepteur ajoute `Authorization` lorsqu’un token existe ;
-- le guard redirige un utilisateur sans token ;
-- le composant affiche une erreur après un échec HTTP ;
-- la suppression appelle `DELETE /api/tracks/:id` et recharge la liste ;
-- l’upload met à jour l’état de progression et traite l’erreur.
+- `AuthService.login()` uses `POST /api/auth/login` with the correct body;
+- `TrackService.list()` passes `page` and `limit`;
+- the interceptor adds `Authorization` when a token exists;
+- the guard redirects a user without a token;
+- the component displays an error after an HTTP failure;
+- deletion calls `DELETE /api/tracks/:id` and reloads the list;
+- the upload updates the progress state and handles the error.
 
-Les tests doivent vérifier les URL, méthodes, paramètres, headers et résultats simulés. Ils ne doivent pas dépendre d’un backend ou d’une base MongoDB en fonctionnement.
+The tests must verify URLs, methods, parameters, headers, and simulated results. They must not depend on a running backend or MongoDB database.
 
-### Extension backend facultative
+### Optional Backend Extension
 
-À partir de `backend/test/api.test.js`, ajouter des tests de contrat ou de sécurité pour :
+Starting from `backend/test/api.test.js`, add contract or security tests for:
 
-- une réponse `401` sans JWT ;
-- une réponse `401` avec un JWT invalide ;
-- un upload sans fichier ;
-- un type MIME refusé ;
-- une pagination avec `page` et `limit` ;
-- l’accès interdit à la piste d’un autre utilisateur.
+- a `401` response without a JWT;
+- a `401` response with an invalid JWT;
+- an upload without a file;
+- a rejected MIME type;
+- pagination with `page` and `limit`;
+- forbidden access to another user's track.
 
-Cette extension ne nécessite pas de modifier les routes du backend. Elle vérifie que le contrat reste respecté.
+This extension does not require modifying the backend routes. It verifies that the contract remains respected.
 
-## Vérifications finales
+## Final Checks
 
-Lancer les tests frontend et backend disponibles, puis :
+Run the available frontend and backend tests, then:
 
 ```bash
 npm run build
 ```
 
-Dans l'onglet Network des devtools du navigateur, vérifier au minimum :
+In the Network tab of the browser's developer tools, verify at least:
 
-- une requête `DELETE` après confirmation ;
-- une requête d’upload et ses événements de progression.
+- a `DELETE` request after confirmation;
+- an upload request and its progress events.
 
-Dans la console, vérifier qu’aucune erreur inattendue ne reste affichée et qu’aucune donnée sensible n’est journalisée.
+In the console, verify that no unexpected errors remain displayed and that no sensitive data is logged.
 
-## Restitution orale
+## Oral Presentation
 
-Chaque membre doit pouvoir expliquer :
+Each member must be able to explain:
 
-1. pourquoi la suppression passe par un service ;
-2. comment le backend protège la suppression ;
-3. comment Angular calcule le pourcentage d’upload ;
-4. pourquoi les tests HTTP n’ont pas besoin de MongoDB ;
-5. ce que vérifie un test d’intercepteur ou de guard ;
-6. quelle différence existe entre un test unitaire et un test d’intégration.
+1. why deletion goes through a service;
+2. how the backend protects deletion;
+3. how Angular calculates the upload percentage;
+4. why HTTP tests do not need MongoDB;
+5. what an interceptor or guard test verifies;
+6. the difference between a unit test and an integration test.
 
-## Livrables TP3
+## TP3 Deliverables
 
-- suppression fonctionnelle d’une piste ;
-- progression d’upload ou, à défaut, état d’upload correctement géré ;
-- au moins trois tests frontend ;
-- rapport des tests avec résultats attendus et observés ;
-- capture Network d’une suppression et d’un upload ;
-- `npm run build` exécuté ;
-- rapport IA fondé sur `RAPPORT_IA_MODELE.md`.
+- functional track deletion;
+- upload progress or, failing that, a correctly managed upload state;
+- at least three frontend tests;
+- test report with expected and observed results;
+- Network capture of a deletion and an upload;
+- `npm run build` executed;
+- AI report based on `RAPPORT_IA_MODELE.md`.
 
-Une fonctionnalité non expliquée ou un test qui ne vérifie aucune assertion utile ne permet pas de valider la mission.
+A feature that is not explained, or a test that does not verify any useful assertion, is not sufficient to validate the mission.
