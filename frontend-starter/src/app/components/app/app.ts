@@ -10,4 +10,8 @@ import { AuthService } from '../../shared/services/auth.service';
 })
 export class AppComponent {
   readonly auth = inject(AuthService);
+
+  logout(): void {
+    this.auth.logout();
+  }
 }

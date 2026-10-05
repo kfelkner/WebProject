@@ -9,3 +9,11 @@ export const authGuard: CanActivateFn = () => {
   
   return auth.token() ? true : router.createUrlTree(['/login']);
 };
+
+/** Keeps authenticated users on the profile page instead of the login page. */
+export const guestGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+
+  return auth.token() ? router.createUrlTree(['/profile']) : true;
+};
