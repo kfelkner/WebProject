@@ -84,8 +84,8 @@ export class TracksPageComponent implements OnDestroy {
         this.loading.set(false);
       },
       error: (error: HttpErrorResponse) => {
-        console.error('[TracksPage] Chargement impossible', error);
-        this.error.set(error.error?.message || 'Unable to load your tracks.');
+        console.error('[TracksPage] Chargement impossible', error.status);
+        this.error.set(this.httpErrorMessage(error, 'Unable to load your tracks.'));
         this.loading.set(false);
       },
     });
@@ -121,7 +121,7 @@ export class TracksPageComponent implements OnDestroy {
           }));
         },
         error: (error: HttpErrorResponse) => {
-          console.error('[TracksPage] Couverture impossible', error);
+          console.error('[TracksPage] Couverture impossible', error.status);
         },
       });
     }
@@ -179,8 +179,10 @@ export class TracksPageComponent implements OnDestroy {
         this.load();
       },
       error: (error: HttpErrorResponse) => {
-        console.error('[TracksPage] Suppression impossible', error);
-        this.error.set(error.error?.message || 'Unable to delete this track.');
+        console.error('[TracksPage] Suppression impossible', error.status);
+        this.error.set(
+          this.httpErrorMessage(error, 'Unable to delete this track.'),
+        );
         this.deletingTrackId.set(null);
       },
     });
@@ -268,9 +270,9 @@ export class TracksPageComponent implements OnDestroy {
         }
       },
       error: (error: HttpErrorResponse) => {
-        console.error('[TracksPage] Envoi impossible', error);
+        console.error('[TracksPage] Envoi impossible', error.status);
         this.uploadError.set(
-          error.error?.message || 'Impossible d’envoyer la piste.',
+          this.httpErrorMessage(error, 'Impossible d’envoyer la piste.'),
         );
         this.uploadProgress.set(0);
         this.uploading.set(false);
@@ -301,9 +303,9 @@ export class TracksPageComponent implements OnDestroy {
           return;
         }
 
-        console.error('[TracksPage] Lecture impossible', error);
+        console.error('[TracksPage] Lecture impossible', error.status);
         this.audioError.set(
-          error.error?.message || 'Impossible de charger cet audio.',
+          this.httpErrorMessage(error, 'Impossible de charger cet audio.'),
         );
         this.audioLoading.set(false);
       },
@@ -312,6 +314,25 @@ export class TracksPageComponent implements OnDestroy {
 
   onAudioError(): void {
     this.audioError.set('Le navigateur ne peut pas lire cet audio.');
+  }
+
+  private httpErrorMessage(
+    error: HttpErrorResponse,
+    fallback: string,
+  ): string {
+    if (error.status === 401) {
+      return 'Your session has expired. Please sign in again.';
+    }
+
+    if (error.status === 403) {
+      return 'You are not allowed to modify this track.';
+    }
+
+    if (error.status === 404) {
+      return 'This track no longer exists. Refresh the list.';
+    }
+
+    return error.error?.message || fallback;
   }
 
   formatSize(bytes: number): string {

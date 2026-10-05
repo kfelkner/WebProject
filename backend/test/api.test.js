@@ -21,6 +21,23 @@ test("health sans dépendre de MongoDB", async () => {
   assert.equal((await r.json()).status, "ok");
 });
 
+test("refuse l'accès aux pistes sans JWT", async () => {
+  const r = await fetch(base + "/api/tracks");
+  assert.equal(r.status, 401);
+});
+
+test("refuse un JWT invalide", async () => {
+  const r = await fetch(base + "/api/tracks", {
+    headers: { Authorization: "Bearer invalid-token" },
+  });
+  assert.equal(r.status, 401);
+});
+
+test("refuse un upload sans JWT avant le traitement du fichier", async () => {
+  const r = await fetch(base + "/api/tracks", { method: "POST" });
+  assert.equal(r.status, 401);
+});
+
 test("schémas Mongoose et relation", () => {
   const u = new User({
     name: "Test",

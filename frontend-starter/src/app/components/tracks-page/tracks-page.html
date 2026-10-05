@@ -8,9 +8,9 @@
   <div class="grid">
     <article class="card">
       <h2>Importer</h2>
-      <label>Titre<input [formControl]="title" /></label>
-      <label>Fichier audio<input #audioInput type="file" accept="audio/*" (change)="choose($event)" /></label>
-      <label>Cover image (optional)<input #coverInput type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseCover($event)" /></label>
+      <label>Titre<input [formControl]="title" [disabled]="uploading()" /></label>
+      <label>Fichier audio<input #audioInput type="file" accept="audio/*" (change)="choose($event)" [disabled]="uploading()" /></label>
+      <label>Cover image (optional)<input #coverInput type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseCover($event)" [disabled]="uploading()" /></label>
       @if (uploadError()) {
         <p role="alert">{{ uploadError() }}</p>
       }
