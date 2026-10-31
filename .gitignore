@@ -13,3 +13,4 @@ wasm-benchmark-mock/*.pdb
 
 # Local/private image fixtures
 wasm-benchmark-mock/fixtures/
+frontend-starter/public/wasm/

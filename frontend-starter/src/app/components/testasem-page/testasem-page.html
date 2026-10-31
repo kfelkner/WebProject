@@ -1,0 +1,23 @@
+<section class="card">
+  <h1>TestAsem</h1>
+  <p>Wasm module status: {{ status() }}</p>
+  <label>
+    Test image
+    <input type="file" accept="image/png,image/jpeg" (change)="processImage($event)" />
+  </label>
+  @if (selectedFile()) {
+    <p>Processed: {{ selectedFile() }}</p>
+    <p>Faces detected: {{ faces().length }}</p>
+    @for (face of faces(); track $index) {
+      <p>
+        Face {{ $index + 1 }}:
+        center ({{ face.centerX.toFixed(1) }}, {{ face.centerY.toFixed(1) }}),
+        size {{ face.size.toFixed(1) }},
+        confidence {{ face.confidence.toFixed(2) }}
+      </p>
+    }
+  }
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+</section>

@@ -1,0 +1,10 @@
+.card {
+  padding: 1.3rem;
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 8px 25px #17312a14;
+}
+
+.error {
+  color: #a33;
+}
