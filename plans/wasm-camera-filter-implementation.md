@@ -66,17 +66,20 @@ Current baseline: the Pico detector passes 30 FPS at 640x480 but misses at 1280x
 
 Fixture evaluation on normalized inputs detects 12/12 positive images, produces 0/5 negative false positives, and detects 2/4 decodable difficult images at an average 4.45 ms per fixture. Proceed with Pico as the MVP detector, while documenting the difficult-image limitation and keeping detector cadence/downsampling as later optimization work.
 
+The reusable native processor is implemented in [`pico_core.h`](../wasm-benchmark-mock/pico_core.h) and [`pico_core.cpp`](../wasm-benchmark-mock/pico_core.cpp). Its smoke test validates cascade initialization, frame processing, and invalid-frame rejection.
+
 ## Phase 4: Compile the Emscripten module
 
-Task: `wasm-native-core`
+Task: `wasm-emscripten-module`
 
 Deliverables:
 
-- detector adapter;
-- pixel-filter operation;
-- reusable buffer abstraction;
-- static image fixtures;
-- tests for dimensions, stride, pixel format, no-face behavior, and invalid input.
+- reproducible Emscripten build for `pico_core`;
+- narrow C-compatible exported API;
+- Wasm initialization and cleanup;
+- reusable linear-memory frame buffer;
+- model/cascade loading strategy, including MEMFS if required;
+- browser-side module loading smoke test.
 
 Acceptance criteria:
 
