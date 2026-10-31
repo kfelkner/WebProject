@@ -1,0 +1,4 @@
+resolution,detection_p50_ms,detection_p95_ms,detection_max_ms,filter_p95_ms,total_p50_ms,total_p95_ms,total_max_ms,effective_fps,hit_rate,thirty_fps,sixty_fps
+640x480,0.69,1.35,1.58,0.04,0.71,1.38,1.61,1163.12,100.00,PASS,PASS
+1280x720,2.21,3.31,3.55,0.09,2.29,3.38,3.66,396.08,100.00,PASS,PASS
+1920x1080,7.62,8.60,9.22,0.37,7.96,8.96,9.55,138.25,100.00,PASS,PASS

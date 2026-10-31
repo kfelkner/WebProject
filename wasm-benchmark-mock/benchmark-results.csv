@@ -1,0 +1,4 @@
+resolution,p50_ms,p95_ms,max_ms,effective_fps,buffer_mib,thirty_fps,sixty_fps
+640x480,0.80,1.23,1.69,1153.50,1.17,PASS,PASS
+1280x720,1.93,2.45,5.12,494.81,3.52,PASS,PASS
+1920x1080,4.31,5.54,7.03,223.27,7.91,PASS,PASS

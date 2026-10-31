@@ -1,0 +1,15 @@
+# Local build and CMake output
+CMakeCache.txt
+CMakeFiles/
+Makefile
+cmake_install.cmake
+wasm-benchmark-mock/build*/
+wasm-benchmark-mock/*.exe
+wasm-benchmark-mock/*.obj
+wasm-benchmark-mock/*.pdb
+
+# Local editor settings
+.vscode/
+
+# Local/private image fixtures
+wasm-benchmark-mock/fixtures/

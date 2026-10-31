@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(wasm_frame_benchmark LANGUAGES C CXX)
+
+add_executable(frame_benchmark main.cpp)
+target_compile_features(frame_benchmark PRIVATE cxx_std_17)
+
+add_executable(detector_benchmark detector_benchmark.cpp)
+target_compile_features(detector_benchmark PRIVATE cxx_std_17)
+
+add_executable(pico_detector_benchmark
+  pico_detector_benchmark.cpp
+  third_party/pico/rnt/picornt.c
+)
+target_include_directories(pico_detector_benchmark PRIVATE third_party/pico/rnt)
+target_compile_features(pico_detector_benchmark PRIVATE cxx_std_17)
+configure_file(
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/pico/rnt/cascades/facefinder
+  ${CMAKE_CURRENT_BINARY_DIR}/facefinder
+  COPYONLY
+)
+
+add_executable(pico_fixture_benchmark
+  pico_fixture_benchmark.cpp
+  third_party/pico/rnt/picornt.c
+)
+target_include_directories(pico_fixture_benchmark PRIVATE third_party/pico/rnt third_party/stb)
+target_compile_features(pico_fixture_benchmark PRIVATE cxx_std_17)
+
+if (MSVC)
+  target_compile_options(frame_benchmark PRIVATE /W4 /O2)
+  target_compile_options(detector_benchmark PRIVATE /W4 /O2)
+  target_compile_options(pico_detector_benchmark PRIVATE /W4 /O2)
+  target_compile_options(pico_fixture_benchmark PRIVATE /W4 /O2)
+else()
+  target_compile_options(frame_benchmark PRIVATE -Wall -Wextra -Wpedantic -O3)
+  target_compile_options(detector_benchmark PRIVATE -Wall -Wextra -Wpedantic -O3)
+  target_compile_options(pico_detector_benchmark PRIVATE -Wall -Wextra -Wpedantic -O3)
+  target_compile_options(pico_fixture_benchmark PRIVATE -Wall -Wextra -Wpedantic -O3)
+endif()
