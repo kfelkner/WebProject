@@ -5,14 +5,16 @@ The browser-facing C-compatible API is implemented in [`wasm_api.cpp`](./wasm_ap
 ## Lifecycle
 
 1. Fetch the `facefinder` cascade in the browser.
-2. Allocate or copy the cascade bytes into Wasm memory.
-3. Call `wasm_init(cascadePointer, cascadeSize, width, height)`.
-4. Obtain the grayscale frame pointer with `wasm_frame_buffer()`.
-5. Copy one normalized grayscale frame into that fixed buffer.
-6. Call `wasm_process_frame()`.
-7. Read face metadata with `wasm_face_count()` and `wasm_get_face()`.
-8. Reuse the frame buffer for the next frame.
-9. Call `wasm_shutdown()` when leaving the page.
+2. Allocate cascade memory with `_malloc(cascadeSize)`.
+3. Copy the cascade bytes into `Module.HEAPU8` at that pointer.
+4. Call `wasm_init(cascadePointer, cascadeSize, width, height)`.
+5. Release the temporary cascade allocation with `_free(cascadePointer)`.
+6. Obtain the grayscale frame pointer with `wasm_frame_buffer()`.
+7. Copy one normalized grayscale frame into that fixed buffer.
+8. Call `wasm_process_frame()`.
+9. Read face metadata with `wasm_face_count()` and `wasm_get_face()`.
+10. Reuse the frame buffer for the next frame.
+11. Call `wasm_shutdown()` when leaving the page.
 
 The API uses one grayscale byte per pixel at the detector resolution. It does not expose C++ classes or STL types to JavaScript. Errors are returned as `-1` and can be read with `wasm_last_error()`.
 
@@ -34,4 +36,4 @@ Once Emscripten is installed and activated:
 
 The script enables `-msimd128`, generates a modular ES module, and exports only the API functions required by the browser host.
 
-The current API expects the cascade bytes through `wasm_init`; MEMFS packaging can be added later if the detector is changed to load a path directly.
+The current API expects the cascade bytes through `wasm_init`; MEMFS packaging can be added later if the detector is changed to load a path directly. `_malloc` and `_free` are exported for the browser to manage the temporary cascade allocation.

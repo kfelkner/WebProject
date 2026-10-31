@@ -79,7 +79,7 @@ if (EMSCRIPTEN)
     "-sEXPORT_ES6=1"
     "-sENVIRONMENT=web"
     "-sALLOW_MEMORY_GROWTH=1"
-    "-sEXPORTED_FUNCTIONS=['_wasm_init','_wasm_shutdown','_wasm_frame_buffer','_wasm_frame_buffer_size','_wasm_process_frame','_wasm_face_count','_wasm_get_face','_wasm_last_error']"
+    "-sEXPORTED_FUNCTIONS=['_malloc','_free','_wasm_init','_wasm_shutdown','_wasm_frame_buffer','_wasm_frame_buffer_size','_wasm_process_frame','_wasm_face_count','_wasm_get_face','_wasm_last_error']"
     "-sEXPORTED_RUNTIME_METHODS=['HEAPU8']"
   )
 endif()
