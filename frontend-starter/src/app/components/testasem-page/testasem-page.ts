@@ -16,6 +16,7 @@ import { WasmFace, WasmService } from '../../shared/services/wasm.service';
 export class TestAsemPageComponent implements OnInit, OnDestroy {
   private readonly wasm = inject(WasmService);
   @ViewChild('cameraVideo') private cameraVideo?: ElementRef<HTMLVideoElement>;
+  @ViewChild('cameraOutput') private cameraOutput?: ElementRef<HTMLCanvasElement>;
   private cameraStream: MediaStream | null = null;
   private cameraFrameRequest: number | null = null;
   private cameraCanvas = document.createElement('canvas');
@@ -26,6 +27,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly faces = signal<WasmFace[]>([]);
   readonly selectedFile = signal('');
   readonly cameraRunning = signal(false);
+  readonly filterEnabled = signal(false);
 
   async ngOnInit(): Promise<void> {
     try {
@@ -95,6 +97,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.cameraFrameBusy = false;
   }
 
+  toggleFilter(): void {
+    this.filterEnabled.update((enabled) => !enabled);
+  }
+
   async processImage(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -107,7 +113,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.status.set('Processing');
     try {
       const grayscaleFrame = await this.toGrayscaleFrame(file, 640, 480);
-      this.faces.set(this.wasm.processFrame(grayscaleFrame));
+      const result = this.wasm.processFrame(grayscaleFrame);
+      this.faces.set(result.faces);
       this.status.set('Complete');
     } catch (error) {
       console.error('[TestAsemPage] Image processing failed', error);
@@ -163,7 +170,9 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
             rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
           );
         }
-        this.faces.set(this.wasm.processFrame(grayscale));
+        const result = this.wasm.processFrame(grayscale);
+        this.faces.set(result.faces);
+        this.renderFrame(rgba, result.faces);
       } catch (error) {
         console.error('[TestAsemPage] Camera frame processing failed', error);
         this.stopCamera();
@@ -176,6 +185,45 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     }
 
     this.cameraFrameRequest = requestAnimationFrame(() => this.processCameraFrame());
+  }
+
+  private renderFrame(rgba: Uint8ClampedArray, faces: WasmFace[]): void {
+    const canvas = this.cameraOutput?.nativeElement;
+    if (!canvas) {
+      return;
+    }
+
+    canvas.width = 640;
+    canvas.height = 480;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('Could not create the filtered output canvas');
+    }
+
+    const image = context.createImageData(640, 480);
+    for (let source = 0; source < rgba.length; source += 4) {
+      const pixel = source / 4;
+      const x = pixel % 640;
+      const y = Math.floor(pixel / 640);
+      const inverted = this.filterEnabled() && this.isInsideFace(x, y, faces);
+      image.data[source] = inverted ? 255 - rgba[source] : rgba[source];
+      image.data[source + 1] = inverted ? 255 - rgba[source + 1] : rgba[source + 1];
+      image.data[source + 2] = inverted ? 255 - rgba[source + 2] : rgba[source + 2];
+      image.data[source + 3] = rgba[source + 3];
+    }
+    context.putImageData(image, 0, 0);
+  }
+
+  private isInsideFace(x: number, y: number, faces: WasmFace[]): boolean {
+    return faces.some((face) => {
+      const halfSize = face.size / 2;
+      return (
+        x >= face.centerX - halfSize &&
+        x <= face.centerX + halfSize &&
+        y >= face.centerY - halfSize &&
+        y <= face.centerY + halfSize
+      );
+    });
   }
 
   private loadImage(file: File): Promise<HTMLImageElement> {

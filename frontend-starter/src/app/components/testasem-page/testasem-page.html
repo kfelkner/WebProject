@@ -3,12 +3,16 @@
   <p>Wasm module status: {{ status() }}</p>
   <div class="camera">
     <video #cameraVideo autoplay muted playsinline></video>
+    <canvas #cameraOutput aria-label="Filtered camera output"></canvas>
     <div class="row">
       <button type="button" (click)="startCamera()" [disabled]="cameraRunning()">
         Start camera
       </button>
       <button type="button" (click)="stopCamera()" [disabled]="!cameraRunning()">
         Stop camera
+      </button>
+      <button type="button" (click)="toggleFilter()" [disabled]="!cameraRunning()">
+        {{ filterEnabled() ? 'Disable negative filter' : 'Enable negative filter' }}
       </button>
     </div>
     @if (cameraRunning()) {

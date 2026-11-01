@@ -7,6 +7,11 @@ export interface WasmFace {
   confidence: number;
 }
 
+export interface WasmFrameResult {
+  faces: WasmFace[];
+  grayscaleFrame: Uint8Array;
+}
+
 interface WasmModule {
   HEAPU8: Uint8Array;
   _malloc(size: number): number;
@@ -74,7 +79,7 @@ export class WasmService {
     return this.module !== null;
   }
 
-  processFrame(grayscaleFrame: Uint8Array): WasmFace[] {
+  processFrame(grayscaleFrame: Uint8Array): WasmFrameResult {
     if (!this.module) {
       throw new Error('Wasm module is not initialized');
     }
@@ -110,7 +115,10 @@ export class WasmService {
           confidence: dataView.getFloat32(outputPointer + 12, true),
         });
       }
-      return faces;
+      return {
+        faces,
+        grayscaleFrame: module.HEAPU8.slice(framePointer, framePointer + frameSize),
+      };
     } finally {
       module._free(outputPointer);
     }

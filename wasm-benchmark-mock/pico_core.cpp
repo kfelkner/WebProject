@@ -29,7 +29,6 @@ ProcessResult PicoProcessor::process(FrameView frame) {
   const int faceCount =
       rawFaceCount > 0 ? cluster_detections(detections_, rawFaceCount) : 0;
   const int boundedFaceCount = std::min(faceCount, kMaxFaces);
-  std::uint64_t checksum = 0;
 
   for (int index = 0; index < boundedFaceCount; ++index) {
     faces_[index] = {
@@ -38,24 +37,9 @@ ProcessResult PicoProcessor::process(FrameView frame) {
         detections_[index * 4 + 2],
         detections_[index * 4 + 3],
     };
-
-    const int left = std::max(0, static_cast<int>(faces_[index].centerX - faces_[index].size / 2));
-    const int top = std::max(0, static_cast<int>(faces_[index].centerY - faces_[index].size / 2));
-    const int right = std::min(
-        frame.width, static_cast<int>(faces_[index].centerX + faces_[index].size / 2));
-    const int bottom = std::min(
-        frame.height, static_cast<int>(faces_[index].centerY + faces_[index].size / 2));
-
-    for (int y = top; y < bottom; ++y) {
-      for (int x = left; x < right; ++x) {
-        std::uint8_t& pixel = frame.pixels[y * frame.stride + x];
-        pixel = static_cast<std::uint8_t>(255 - pixel);
-        checksum += pixel;
-      }
-    }
   }
 
-  return {boundedFaceCount, checksum};
+  return {boundedFaceCount, 0};
 }
 
 const Face& PicoProcessor::face(int index) const {

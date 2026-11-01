@@ -18,6 +18,11 @@
 
 video {
   width: 100%;
+  display: none;
+}
+
+canvas {
+  width: 100%;
   min-height: 240px;
   background: #111;
   border-radius: 12px;
