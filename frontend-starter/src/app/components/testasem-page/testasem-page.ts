@@ -1,4 +1,12 @@
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  OnInit,
+  ViewChild,
+  inject,
+  signal,
+} from '@angular/core';
 import { WasmFace, WasmService } from '../../shared/services/wasm.service';
 
 @Component({
@@ -7,10 +15,17 @@ import { WasmFace, WasmService } from '../../shared/services/wasm.service';
 })
 export class TestAsemPageComponent implements OnInit, OnDestroy {
   private readonly wasm = inject(WasmService);
+  @ViewChild('cameraVideo') private cameraVideo?: ElementRef<HTMLVideoElement>;
+  private cameraStream: MediaStream | null = null;
+  private cameraFrameRequest: number | null = null;
+  private cameraCanvas = document.createElement('canvas');
+  private cameraContext: CanvasRenderingContext2D | null = null;
+  private cameraFrameBusy = false;
   readonly status = signal('Loading');
   readonly error = signal('');
   readonly faces = signal<WasmFace[]>([]);
   readonly selectedFile = signal('');
+  readonly cameraRunning = signal(false);
 
   async ngOnInit(): Promise<void> {
     try {
@@ -24,7 +39,60 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopCamera();
     this.wasm.shutdown();
+  }
+
+  async startCamera(): Promise<void> {
+    if (this.cameraRunning()) {
+      return;
+    }
+
+    this.error.set('');
+    try {
+      const video = this.cameraVideo?.nativeElement;
+      if (!video) {
+        throw new Error('Camera preview is not available');
+      }
+
+      this.cameraStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      });
+      video.srcObject = this.cameraStream;
+      await video.play();
+      this.cameraCanvas.width = 640;
+      this.cameraCanvas.height = 480;
+      this.cameraContext = this.cameraCanvas.getContext('2d', { willReadFrequently: true });
+      if (!this.cameraContext) {
+        throw new Error('Could not create the camera canvas');
+      }
+
+      this.cameraRunning.set(true);
+      this.status.set('Camera running');
+      this.processCameraFrame();
+    } catch (error) {
+      this.stopCamera();
+      console.error('[TestAsemPage] Camera initialization failed', error);
+      this.status.set('Unavailable');
+      this.error.set(error instanceof Error ? error.message : 'Could not start the camera');
+    }
+  }
+
+  stopCamera(): void {
+    if (this.cameraFrameRequest !== null) {
+      cancelAnimationFrame(this.cameraFrameRequest);
+      this.cameraFrameRequest = null;
+    }
+    this.cameraStream?.getTracks().forEach((track) => track.stop());
+    this.cameraStream = null;
+    const video = this.cameraVideo?.nativeElement;
+    if (video) {
+      video.pause();
+      video.srcObject = null;
+    }
+    this.cameraRunning.set(false);
+    this.cameraFrameBusy = false;
   }
 
   async processImage(event: Event): Promise<void> {
@@ -75,6 +143,39 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       );
     }
     return grayscale;
+  }
+
+  private processCameraFrame(): void {
+    const video = this.cameraVideo?.nativeElement;
+    const context = this.cameraContext;
+    if (!this.cameraRunning() || !video || !context) {
+      return;
+    }
+
+    if (!this.cameraFrameBusy && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      this.cameraFrameBusy = true;
+      try {
+        context.drawImage(video, 0, 0, 640, 480);
+        const rgba = context.getImageData(0, 0, 640, 480).data;
+        const grayscale = new Uint8Array(640 * 480);
+        for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
+          grayscale[pixel] = Math.round(
+            rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
+          );
+        }
+        this.faces.set(this.wasm.processFrame(grayscale));
+      } catch (error) {
+        console.error('[TestAsemPage] Camera frame processing failed', error);
+        this.stopCamera();
+        this.status.set('Unavailable');
+        this.error.set(error instanceof Error ? error.message : 'Could not process camera frame');
+        return;
+      } finally {
+        this.cameraFrameBusy = false;
+      }
+    }
+
+    this.cameraFrameRequest = requestAnimationFrame(() => this.processCameraFrame());
   }
 
   private loadImage(file: File): Promise<HTMLImageElement> {

@@ -8,3 +8,18 @@
 .error {
   color: #a33;
 }
+
+.camera {
+  display: grid;
+  gap: 1rem;
+  max-width: 640px;
+  margin: 1.5rem 0;
+}
+
+video {
+  width: 100%;
+  min-height: 240px;
+  background: #111;
+  border-radius: 12px;
+  object-fit: cover;
+}
