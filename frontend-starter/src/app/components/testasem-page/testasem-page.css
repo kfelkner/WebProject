@@ -33,3 +33,12 @@ canvas {
   margin: 0;
   color: #61756f;
 }
+
+.object-controls {
+  display: grid;
+  gap: 0.6rem;
+}
+
+input[type='range'] {
+  width: 100%;
+}

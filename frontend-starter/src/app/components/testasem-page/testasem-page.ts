@@ -8,7 +8,10 @@ import {
   signal,
 } from '@angular/core';
 import { WasmFace, WasmService } from '../../shared/services/wasm.service';
-import { WebglCameraRendererService } from '../../shared/services/webgl-camera-renderer.service';
+import {
+  WebglCameraRendererService,
+  WebglObjectOptions,
+} from '../../shared/services/webgl-camera-renderer.service';
 
 @Component({
   templateUrl: './testasem-page.html',
@@ -32,6 +35,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly cameraRunning = signal(false);
   readonly filterEnabled = signal(false);
   readonly renderingMode = signal<'webgl' | 'canvas'>('canvas');
+  readonly objectVisible = signal(true);
+  readonly objectX = signal(0.5);
+  readonly objectY = signal(0.3);
+  readonly objectScale = signal(0.25);
+  readonly objectRotation = signal(0);
+  readonly objectOpacity = signal(1);
 
   async ngOnInit(): Promise<void> {
     try {
@@ -117,6 +126,23 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.filterEnabled.update((enabled) => !enabled);
   }
 
+  toggleObject(): void {
+    this.objectVisible.update((visible) => !visible);
+  }
+
+  updateObjectPosition(axis: 'x' | 'y', event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    if (axis === 'x') {
+      this.objectX.set(value);
+    } else {
+      this.objectY.set(value);
+    }
+  }
+
+  updateObjectScale(event: Event): void {
+    this.objectScale.set(Number((event.target as HTMLInputElement).value));
+  }
+
   async processImage(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -190,7 +216,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.faces.set(result.faces);
         const displayFrame = this.prepareDisplayFrame(rgba, result.faces);
         if (this.renderingMode() === 'webgl') {
-          this.webgl.render(displayFrame, 640, 480);
+          this.webgl.render(displayFrame, 640, 480, this.objectOptions());
         } else {
           this.renderFrame(displayFrame);
         }
@@ -260,6 +286,19 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         y <= face.centerY + halfSize
       );
     });
+  }
+
+  private objectOptions(): WebglObjectOptions | null {
+    if (!this.objectVisible()) {
+      return null;
+    }
+    return {
+      x: this.objectX(),
+      y: this.objectY(),
+      scale: this.objectScale(),
+      rotation: this.objectRotation(),
+      opacity: this.objectOpacity(),
+    };
   }
 
   private loadImage(file: File): Promise<HTMLImageElement> {
