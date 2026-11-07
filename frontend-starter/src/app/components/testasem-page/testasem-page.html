@@ -4,6 +4,7 @@
   <div class="camera">
     <video #cameraVideo autoplay muted playsinline></video>
     <canvas #cameraOutput aria-label="Filtered camera output"></canvas>
+    <p>Renderer: {{ renderingMode() }}</p>
     <div class="row">
       <button type="button" (click)="startCamera()" [disabled]="cameraRunning()">
         Start camera

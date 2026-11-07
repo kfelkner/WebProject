@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { WasmFace, WasmService } from '../../shared/services/wasm.service';
+import { WebglCameraRendererService } from '../../shared/services/webgl-camera-renderer.service';
 
 @Component({
   templateUrl: './testasem-page.html',
@@ -15,6 +16,7 @@ import { WasmFace, WasmService } from '../../shared/services/wasm.service';
 })
 export class TestAsemPageComponent implements OnInit, OnDestroy {
   private readonly wasm = inject(WasmService);
+  private readonly webgl = inject(WebglCameraRendererService);
   @ViewChild('cameraVideo') private cameraVideo?: ElementRef<HTMLVideoElement>;
   @ViewChild('cameraOutput') private cameraOutput?: ElementRef<HTMLCanvasElement>;
   private cameraStream: MediaStream | null = null;
@@ -22,12 +24,14 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private cameraCanvas = document.createElement('canvas');
   private cameraContext: CanvasRenderingContext2D | null = null;
   private cameraFrameBusy = false;
+  private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
   readonly status = signal('Loading');
   readonly error = signal('');
   readonly faces = signal<WasmFace[]>([]);
   readonly selectedFile = signal('');
   readonly cameraRunning = signal(false);
   readonly filterEnabled = signal(false);
+  readonly renderingMode = signal<'webgl' | 'canvas'>('canvas');
 
   async ngOnInit(): Promise<void> {
     try {
@@ -69,6 +73,17 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       if (!this.cameraContext) {
         throw new Error('Could not create the camera canvas');
       }
+      try {
+        const output = this.cameraOutput?.nativeElement;
+        if (!output) {
+          throw new Error('Camera output is not available');
+        }
+        this.webgl.initialize(output);
+        this.renderingMode.set('webgl');
+      } catch (error) {
+        console.warn('[TestAsemPage] WebGL unavailable, using 2D canvas fallback', error);
+        this.renderingMode.set('canvas');
+      }
 
       this.cameraRunning.set(true);
       this.status.set('Camera running');
@@ -95,6 +110,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     }
     this.cameraRunning.set(false);
     this.cameraFrameBusy = false;
+    this.webgl.dispose();
   }
 
   toggleFilter(): void {
@@ -172,7 +188,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         }
         const result = this.wasm.processFrame(grayscale);
         this.faces.set(result.faces);
-        this.renderFrame(rgba, result.faces);
+        const displayFrame = this.prepareDisplayFrame(rgba, result.faces);
+        if (this.renderingMode() === 'webgl') {
+          this.webgl.render(displayFrame, 640, 480);
+        } else {
+          this.renderFrame(displayFrame);
+        }
       } catch (error) {
         console.error('[TestAsemPage] Camera frame processing failed', error);
         this.stopCamera();
@@ -187,7 +208,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.cameraFrameRequest = requestAnimationFrame(() => this.processCameraFrame());
   }
 
-  private renderFrame(rgba: Uint8ClampedArray, faces: WasmFace[]): void {
+  private renderFrame(rgba: Uint8ClampedArray): void {
     const canvas = this.cameraOutput?.nativeElement;
     if (!canvas) {
       return;
@@ -202,16 +223,31 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
     const image = context.createImageData(640, 480);
     for (let source = 0; source < rgba.length; source += 4) {
+      image.data[source] = rgba[source];
+      image.data[source + 1] = rgba[source + 1];
+      image.data[source + 2] = rgba[source + 2];
+      image.data[source + 3] = rgba[source + 3];
+    }
+
+    context.putImageData(image, 0, 0);
+  }
+
+  private prepareDisplayFrame(rgba: Uint8ClampedArray, faces: WasmFace[]): Uint8ClampedArray {
+    if (!this.filterEnabled()) {
+      return rgba;
+    }
+
+    for (let source = 0; source < rgba.length; source += 4) {
       const pixel = source / 4;
       const x = pixel % 640;
       const y = Math.floor(pixel / 640);
-      const inverted = this.filterEnabled() && this.isInsideFace(x, y, faces);
-      image.data[source] = inverted ? 255 - rgba[source] : rgba[source];
-      image.data[source + 1] = inverted ? 255 - rgba[source + 1] : rgba[source + 1];
-      image.data[source + 2] = inverted ? 255 - rgba[source + 2] : rgba[source + 2];
-      image.data[source + 3] = rgba[source + 3];
+      const inverted = this.isInsideFace(x, y, faces);
+      this.displayRgba[source] = inverted ? 255 - rgba[source] : rgba[source];
+      this.displayRgba[source + 1] = inverted ? 255 - rgba[source + 1] : rgba[source + 1];
+      this.displayRgba[source + 2] = inverted ? 255 - rgba[source + 2] : rgba[source + 2];
+      this.displayRgba[source + 3] = rgba[source + 3];
     }
-    context.putImageData(image, 0, 0);
+    return this.displayRgba;
   }
 
   private isInsideFace(x: number, y: number, faces: WasmFace[]): boolean {

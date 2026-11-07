@@ -28,3 +28,8 @@ canvas {
   border-radius: 12px;
   object-fit: cover;
 }
+
+.camera p {
+  margin: 0;
+  color: #61756f;
+}
