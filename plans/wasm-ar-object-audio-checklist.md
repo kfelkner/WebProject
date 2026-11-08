@@ -150,6 +150,8 @@ Commit milestone: `stabilize face pose tracking`.
 
 **Goal:** Analyze PCM audio in C++ without involving the camera.
 
+Current progress: the standalone C++ analyzer and C-compatible Wasm API are implemented. The native tests cover lifecycle errors, silence, input bounds, and a deterministic bass sine signal. Browser track capture is intentionally deferred to Step 7.
+
 Implementation:
 
 - Add an `audio_core` C++ library.

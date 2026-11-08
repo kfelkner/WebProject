@@ -70,6 +70,25 @@ add_test(
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
+add_library(audio_core STATIC audio_core.cpp)
+target_include_directories(audio_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(audio_core PUBLIC cxx_std_17)
+
+add_executable(audio_core_smoke_test audio_core_smoke_test.cpp)
+target_link_libraries(audio_core_smoke_test PRIVATE audio_core)
+add_test(
+  NAME audio_core_smoke_test
+  COMMAND $<TARGET_FILE:audio_core_smoke_test>
+)
+
+add_executable(audio_wasm_api_smoke_test audio_wasm_api_smoke_test.cpp audio_wasm_api.cpp)
+target_link_libraries(audio_wasm_api_smoke_test PRIVATE audio_core)
+target_include_directories(audio_wasm_api_smoke_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(
+  NAME audio_wasm_api_smoke_test
+  COMMAND $<TARGET_FILE:audio_wasm_api_smoke_test>
+)
+
 if (EMSCRIPTEN)
   add_executable(pico_wasm wasm_api.cpp)
   target_link_libraries(pico_wasm PRIVATE pico_core)
@@ -82,10 +101,23 @@ if (EMSCRIPTEN)
     "-sEXPORTED_FUNCTIONS=['_malloc','_free','_wasm_init','_wasm_shutdown','_wasm_frame_buffer','_wasm_frame_buffer_size','_wasm_process_frame','_wasm_face_count','_wasm_get_face','_wasm_last_error']"
     "-sEXPORTED_RUNTIME_METHODS=['HEAPU8']"
   )
+  add_executable(audio_wasm audio_wasm_api.cpp audio_core.cpp)
+  target_include_directories(audio_wasm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_features(audio_wasm PRIVATE cxx_std_17)
+  target_link_options(audio_wasm PRIVATE
+    "-sMODULARIZE=1"
+    "-sEXPORT_ES6=1"
+    "-sENVIRONMENT=web"
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sEXPORTED_FUNCTIONS=['_malloc','_free','_audio_init','_audio_shutdown','_audio_input_buffer','_audio_input_buffer_size','_audio_process','_audio_reset','_audio_last_error']"
+    "-sEXPORTED_RUNTIME_METHODS=['HEAPF32']"
+  )
 endif()
 
 if (MSVC)
   target_compile_options(pico_core PRIVATE /W4 /O2)
+  target_compile_options(audio_core PRIVATE /W4 /O2)
 else()
   target_compile_options(pico_core PRIVATE -Wall -Wextra -Wpedantic -O3)
+  target_compile_options(audio_core PRIVATE -Wall -Wextra -Wpedantic -O3)
 endif()
