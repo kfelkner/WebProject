@@ -45,6 +45,15 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly objectOpacity = signal(1);
   readonly objectDepthStrength = signal(0);
   readonly selectedObjectFile = signal('');
+  readonly faceTrackingEnabled = signal(false);
+  private trackedFaceVisible = false;
+  private missedFaceFrames = 0;
+  private smoothedFaceX = 0.5;
+  private smoothedFaceY = 0.3;
+  private smoothedFaceScale = 0.25;
+  private candidateFace: WasmFace | null = null;
+  private candidateFaceFrames = 0;
+  private trackingConfirmed = false;
 
   async ngOnInit(): Promise<void> {
     try {
@@ -132,6 +141,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   toggleObject(): void {
     this.objectVisible.update((visible) => !visible);
+  }
+
+  toggleFaceTracking(): void {
+    const enabled = !this.faceTrackingEnabled();
+    this.faceTrackingEnabled.set(enabled);
+    this.resetFaceTracking();
   }
 
   updateObjectPosition(axis: 'x' | 'y', event: Event): void {
@@ -245,8 +260,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
           );
         }
         const result = this.wasm.processFrame(grayscale);
-        this.faces.set(result.faces);
-        const displayFrame = this.prepareDisplayFrame(rgba, result.faces);
+        const candidates = this.filterFaceCandidates(result.faces);
+        const validFaces = this.updateFaceTracking(candidates);
+        this.faces.set(validFaces);
+        const displayFrame = this.prepareDisplayFrame(rgba, validFaces);
         if (this.renderingMode() === 'webgl') {
           try {
             this.webgl.render(displayFrame, 640, 480, this.objectOptions());
@@ -347,17 +364,88 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   }
 
   private objectOptions(): WebglObjectOptions | null {
-    if (!this.objectVisible()) {
+    if (!this.objectVisible() ||
+        (this.faceTrackingEnabled() && !this.trackedFaceVisible)) {
       return null;
     }
+    const x = this.faceTrackingEnabled() ? this.smoothedFaceX : this.objectX();
+    const y = this.faceTrackingEnabled() ? this.smoothedFaceY : this.objectY();
+    const scale = this.faceTrackingEnabled() ? this.smoothedFaceScale : this.objectScale();
     return {
-      x: this.objectX(),
-      y: this.objectY(),
-      scale: this.objectScale(),
+      x,
+      y,
+      scale,
       rotation: this.objectRotation(),
       opacity: this.objectOpacity(),
       depthStrength: this.objectDepthStrength(),
     };
+  }
+
+  private updateFaceTracking(faces: WasmFace[]): WasmFace[] {
+    if (!this.faceTrackingEnabled()) {
+      return faces;
+    }
+
+    const face = faces[0];
+    if (!face) {
+      this.missedFaceFrames += 1;
+      if (this.missedFaceFrames > 8) {
+        this.trackedFaceVisible = false;
+      }
+      if (this.missedFaceFrames > 30) {
+        this.resetFaceTracking();
+      }
+      return [];
+    }
+
+    if (this.candidateFace && this.isSameFaceCandidate(this.candidateFace, face)) {
+      this.candidateFaceFrames += 1;
+    } else {
+      this.candidateFace = face;
+      this.candidateFaceFrames = 1;
+    }
+
+    if (this.candidateFaceFrames >= 3) {
+      this.trackingConfirmed = true;
+    }
+    const targetX = Math.min(1, Math.max(0, face.centerX / 640));
+    const targetY = Math.min(1, Math.max(0, face.centerY / 480));
+    const targetScale = Math.min(0.8, Math.max(0.08, (face.size / 640) * 1.25));
+    const smoothing = 0.2;
+    this.smoothedFaceX += (targetX - this.smoothedFaceX) * smoothing;
+    this.smoothedFaceY += (targetY - this.smoothedFaceY) * smoothing;
+    this.smoothedFaceScale += (targetScale - this.smoothedFaceScale) * smoothing;
+    this.missedFaceFrames = 0;
+    this.trackedFaceVisible = this.trackingConfirmed;
+    return this.trackingConfirmed ? [face] : [];
+  }
+
+  private resetFaceTracking(): void {
+    this.trackedFaceVisible = false;
+    this.missedFaceFrames = 0;
+    this.candidateFace = null;
+    this.candidateFaceFrames = 0;
+    this.trackingConfirmed = false;
+    this.smoothedFaceX = this.objectX();
+    this.smoothedFaceY = this.objectY();
+    this.smoothedFaceScale = this.objectScale();
+  }
+
+  private filterFaceCandidates(faces: WasmFace[]): WasmFace[] {
+    return faces.filter((face) => {
+      const withinBounds = face.centerX >= 0 && face.centerX <= 640
+        && face.centerY >= 0 && face.centerY <= 480;
+      const plausibleSize = face.size >= 45 && face.size <= 360;
+      return withinBounds && plausibleSize && face.confidence >= 0.1;
+    });
+  }
+
+  private isSameFaceCandidate(previous: WasmFace, current: WasmFace): boolean {
+    const allowedDistance = Math.max(30, Math.min(previous.size, current.size) * 0.35);
+    return Math.hypot(
+      previous.centerX - current.centerX,
+      previous.centerY - current.centerY,
+    ) <= allowedDistance;
   }
 
   private loadImage(file: File): Promise<HTMLImageElement> {

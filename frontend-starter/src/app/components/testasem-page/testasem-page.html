@@ -11,19 +11,26 @@
         {{ objectVisible() ? 'Hide test object' : 'Show test object' }}
       </button>
       <label>
+        <input type="checkbox" [checked]="faceTrackingEnabled()" (change)="toggleFaceTracking()" />
+        Attach object to first detected face
+      </label>
+      <label>
         Object horizontal position
         <input type="range" min="0" max="1" step="0.01"
-          [value]="objectX()" (input)="updateObjectPosition('x', $event)" />
+          [value]="objectX()" (input)="updateObjectPosition('x', $event)"
+          [disabled]="faceTrackingEnabled()" />
       </label>
       <label>
         Object vertical position
         <input type="range" min="0" max="1" step="0.01"
-          [value]="objectY()" (input)="updateObjectPosition('y', $event)" />
+          [value]="objectY()" (input)="updateObjectPosition('y', $event)"
+          [disabled]="faceTrackingEnabled()" />
       </label>
       <label>
         Object scale
         <input type="range" min="0.05" max="0.8" step="0.01"
-          [value]="objectScale()" (input)="updateObjectScale($event)" />
+          [value]="objectScale()" (input)="updateObjectScale($event)"
+          [disabled]="faceTrackingEnabled()" />
       </label>
       <label>
         Depth strength

@@ -9,6 +9,10 @@ extern "C" {
 
 namespace pico_filter {
 
+namespace {
+constexpr float kMinimumDetectionQuality = 10.0f;
+}
+
 PicoProcessor::PicoProcessor(const std::uint8_t* cascade, std::size_t cascadeSize) {
   if (cascade == nullptr || cascadeSize == 0) {
     throw std::invalid_argument("Pico cascade must not be empty");
@@ -28,7 +32,17 @@ ProcessResult PicoProcessor::process(FrameView frame) {
       static_cast<float>(std::min(frame.width, frame.height)));
   const int faceCount =
       rawFaceCount > 0 ? cluster_detections(detections_, rawFaceCount) : 0;
-  const int boundedFaceCount = std::min(faceCount, kMaxFaces);
+  int boundedFaceCount = 0;
+  for (int index = 0; index < faceCount && boundedFaceCount < kMaxFaces; ++index) {
+    if (detections_[index * 4 + 3] < kMinimumDetectionQuality) {
+      continue;
+    }
+    detections_[boundedFaceCount * 4] = detections_[index * 4];
+    detections_[boundedFaceCount * 4 + 1] = detections_[index * 4 + 1];
+    detections_[boundedFaceCount * 4 + 2] = detections_[index * 4 + 2];
+    detections_[boundedFaceCount * 4 + 3] = detections_[index * 4 + 3];
+    ++boundedFaceCount;
+  }
 
   for (int index = 0; index < boundedFaceCount; ++index) {
     faces_[index] = {
