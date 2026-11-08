@@ -12,6 +12,7 @@ import {
   WebglCameraRendererService,
   WebglObjectOptions,
 } from '../../shared/services/webgl-camera-renderer.service';
+import { FaceLandmarkerService } from '../../shared/services/face-landmarker.service';
 
 @Component({
   templateUrl: './testasem-page.html',
@@ -20,6 +21,7 @@ import {
 export class TestAsemPageComponent implements OnInit, OnDestroy {
   private readonly wasm = inject(WasmService);
   private readonly webgl = inject(WebglCameraRendererService);
+  private readonly faceLandmarker = inject(FaceLandmarkerService);
   @ViewChild('cameraVideo') private cameraVideo?: ElementRef<HTMLVideoElement>;
   @ViewChild('cameraOutput') private cameraOutput?: ElementRef<HTMLCanvasElement>;
   @ViewChild('cameraFallback') private cameraFallback?: ElementRef<HTMLCanvasElement>;
@@ -28,6 +30,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private cameraCanvas = document.createElement('canvas');
   private cameraContext: CanvasRenderingContext2D | null = null;
   private cameraFrameBusy = false;
+  private cameraFrameNumber = 0;
+  private landmarkRoll = 0;
   private objectImage: HTMLImageElement | null = null;
   private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
   readonly status = signal('Loading');
@@ -46,6 +50,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly objectDepthStrength = signal(0);
   readonly selectedObjectFile = signal('');
   readonly faceTrackingEnabled = signal(false);
+  readonly landmarkTrackingEnabled = signal(false);
   private trackedFaceVisible = false;
   private missedFaceFrames = 0;
   private smoothedFaceX = 0.5;
@@ -64,11 +69,13 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       this.status.set('Unavailable');
       this.error.set(error instanceof Error ? error.message : 'Could not initialize Wasm');
     }
+
   }
 
   ngOnDestroy(): void {
     this.stopCamera();
     this.wasm.shutdown();
+    this.faceLandmarker.close();
   }
 
   async startCamera(): Promise<void> {
@@ -147,6 +154,25 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const enabled = !this.faceTrackingEnabled();
     this.faceTrackingEnabled.set(enabled);
     this.resetFaceTracking();
+  }
+
+  async toggleLandmarkTracking(): Promise<void> {
+    const enabled = !this.landmarkTrackingEnabled();
+    if (enabled) {
+      try {
+        this.status.set('Loading face landmarks');
+        await this.faceLandmarker.initialize();
+        this.landmarkTrackingEnabled.set(true);
+        this.status.set(this.cameraRunning() ? 'Camera running' : 'Ready');
+      } catch (error) {
+        console.error('[TestAsemPage] Face landmark initialization failed', error);
+        this.error.set(error instanceof Error ? error.message : 'Could not initialize face landmarks');
+        this.landmarkTrackingEnabled.set(false);
+      }
+    } else {
+      this.landmarkTrackingEnabled.set(false);
+      this.landmarkRoll = 0;
+    }
   }
 
   updateObjectPosition(axis: 'x' | 'y', event: Event): void {
@@ -251,6 +277,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     if (!this.cameraFrameBusy && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       this.cameraFrameBusy = true;
       try {
+        this.cameraFrameNumber += 1;
         context.drawImage(video, 0, 0, 640, 480);
         const rgba = context.getImageData(0, 0, 640, 480).data;
         const grayscale = new Uint8Array(640 * 480);
@@ -262,6 +289,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         const result = this.wasm.processFrame(grayscale);
         const candidates = this.filterFaceCandidates(result.faces);
         const validFaces = this.updateFaceTracking(candidates);
+        if (this.landmarkTrackingEnabled() && this.cameraFrameNumber % 3 === 0) {
+          const pose = this.faceLandmarker.detect(video, performance.now());
+          if (pose) {
+            this.landmarkRoll += (pose.roll - this.landmarkRoll) * 0.25;
+          }
+        }
         this.faces.set(validFaces);
         const displayFrame = this.prepareDisplayFrame(rgba, validFaces);
         if (this.renderingMode() === 'webgl') {
@@ -375,7 +408,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       x,
       y,
       scale,
-      rotation: this.objectRotation(),
+      rotation: this.landmarkTrackingEnabled() ? this.landmarkRoll : this.objectRotation(),
       opacity: this.objectOpacity(),
       depthStrength: this.objectDepthStrength(),
     };

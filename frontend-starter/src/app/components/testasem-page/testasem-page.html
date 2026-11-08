@@ -15,6 +15,11 @@
         Attach object to first detected face
       </label>
       <label>
+        <input type="checkbox" [checked]="landmarkTrackingEnabled()"
+          (change)="toggleLandmarkTracking()" />
+        Enable landmark-based head rotation
+      </label>
+      <label>
         Object horizontal position
         <input type="range" min="0" max="1" step="0.01"
           [value]="objectX()" (input)="updateObjectPosition('x', $event)"

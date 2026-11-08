@@ -125,11 +125,14 @@ Commit milestone: `attach object to face detection`.
 
 **Goal:** Support stable rotation and better Snapchat-style placement.
 
+Current progress: MediaPipe Face Landmarker is integrated as an optional browser layer. It loads the local `face_landmarker.task` model and WebAssembly runtime assets, runs at a reduced cadence, and supplies smoothed eye-corner roll to the object shader. Pico remains the face-box and false-positive-filtering fallback.
+
 Implementation:
 
 - Evaluate a lightweight browser-compatible landmark solution.
+- Use `@mediapipe/tasks-vision` with the Apache-2.0 Face Landmarker model/runtime assets.
 - Compare model size, license, initialization time, and frame cost.
-- Add landmarks or pose output behind a narrow C-compatible API.
+- Add landmarks or pose output behind an optional Angular service.
 - Estimate roll first; add yaw/pitch only if the chosen model supports it reliably.
 - Smooth pose values separately from position and scale.
 - Retain Pico box fallback when landmark inference fails.

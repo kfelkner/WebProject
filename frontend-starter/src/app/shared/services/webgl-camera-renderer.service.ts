@@ -163,6 +163,7 @@ export class WebglCameraRendererService {
     );
 
     context.bindBuffer(context.ARRAY_BUFFER, positionBuffer);
+    this.disableVertexAttributes(context);
     const position = context.getAttribLocation(program, 'aPosition');
     context.enableVertexAttribArray(position);
     context.vertexAttribPointer(position, 2, context.FLOAT, false, 0, 0);
@@ -257,6 +258,7 @@ export class WebglCameraRendererService {
     context.activeTexture(context.TEXTURE1);
     context.bindTexture(context.TEXTURE_2D, depthTexture);
     context.bindBuffer(context.ARRAY_BUFFER, positionBuffer);
+    this.disableVertexAttributes(context);
     const position = context.getAttribLocation(program, 'aPosition');
     const textureCoordinate = context.getAttribLocation(program, 'aTextureCoordinate');
     context.enableVertexAttribArray(position);
@@ -277,6 +279,13 @@ export class WebglCameraRendererService {
     context.uniform1f(context.getUniformLocation(program, 'uOpacity'), object.opacity);
     context.drawArrays(context.TRIANGLES, 0, 16 * 16 * 6);
     context.disable(context.BLEND);
+  }
+
+  private disableVertexAttributes(context: WebGL2RenderingContext): void {
+    const attributeCount = context.getParameter(context.MAX_VERTEX_ATTRIBS) as number;
+    for (let index = 0; index < attributeCount; index += 1) {
+      context.disableVertexAttribArray(index);
+    }
   }
 
   private createObjectMesh(cells: number): Float32Array {
