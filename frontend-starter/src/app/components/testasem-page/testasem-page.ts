@@ -22,11 +22,13 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private readonly webgl = inject(WebglCameraRendererService);
   @ViewChild('cameraVideo') private cameraVideo?: ElementRef<HTMLVideoElement>;
   @ViewChild('cameraOutput') private cameraOutput?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('cameraFallback') private cameraFallback?: ElementRef<HTMLCanvasElement>;
   private cameraStream: MediaStream | null = null;
   private cameraFrameRequest: number | null = null;
   private cameraCanvas = document.createElement('canvas');
   private cameraContext: CanvasRenderingContext2D | null = null;
   private cameraFrameBusy = false;
+  private objectImage: HTMLImageElement | null = null;
   private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
   readonly status = signal('Loading');
   readonly error = signal('');
@@ -41,6 +43,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly objectScale = signal(0.25);
   readonly objectRotation = signal(0);
   readonly objectOpacity = signal(1);
+  readonly objectDepthStrength = signal(0);
+  readonly selectedObjectFile = signal('');
 
   async ngOnInit(): Promise<void> {
     try {
@@ -143,6 +147,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.objectScale.set(Number((event.target as HTMLInputElement).value));
   }
 
+  updateObjectDepth(event: Event): void {
+    this.objectDepthStrength.set(Number((event.target as HTMLInputElement).value));
+  }
+
   async processImage(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -162,6 +170,30 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       console.error('[TestAsemPage] Image processing failed', error);
       this.status.set('Unavailable');
       this.error.set(error instanceof Error ? error.message : 'Could not process image');
+    }
+  }
+
+  async processObjectImage(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) {
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      this.error.set('Please select a PNG or JPG image for the object');
+      return;
+    }
+
+    this.error.set('');
+    try {
+      const image = await this.prepareObjectImage(await this.loadImage(file));
+      this.objectImage = image;
+      this.webgl.setObjectImage(image);
+      this.selectedObjectFile.set(file.name);
+      this.objectVisible.set(true);
+    } catch (error) {
+      console.error('[TestAsemPage] Object image loading failed', error);
+      this.error.set(error instanceof Error ? error.message : 'Could not load object image');
     }
   }
 
@@ -216,9 +248,15 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.faces.set(result.faces);
         const displayFrame = this.prepareDisplayFrame(rgba, result.faces);
         if (this.renderingMode() === 'webgl') {
-          this.webgl.render(displayFrame, 640, 480, this.objectOptions());
+          try {
+            this.webgl.render(displayFrame, 640, 480, this.objectOptions());
+          } catch (error) {
+            console.warn('[TestAsemPage] WebGL rendering failed, using 2D canvas fallback', error);
+            this.renderingMode.set('canvas');
+            this.renderFrame(displayFrame, this.objectOptions());
+          }
         } else {
-          this.renderFrame(displayFrame);
+          this.renderFrame(displayFrame, this.objectOptions());
         }
       } catch (error) {
         console.error('[TestAsemPage] Camera frame processing failed', error);
@@ -234,8 +272,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.cameraFrameRequest = requestAnimationFrame(() => this.processCameraFrame());
   }
 
-  private renderFrame(rgba: Uint8ClampedArray): void {
-    const canvas = this.cameraOutput?.nativeElement;
+  private renderFrame(
+    rgba: Uint8ClampedArray,
+    object: WebglObjectOptions | null = null,
+  ): void {
+    const canvas = this.cameraFallback?.nativeElement;
     if (!canvas) {
       return;
     }
@@ -254,8 +295,25 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       image.data[source + 2] = rgba[source + 2];
       image.data[source + 3] = rgba[source + 3];
     }
-
     context.putImageData(image, 0, 0);
+    if (object) {
+      const objectImage = this.objectImage;
+      context.save();
+      const depthOffset = object.depthStrength * 20;
+      context.translate(object.x * 640 + depthOffset, object.y * 480 - depthOffset);
+      context.rotate(object.rotation);
+      context.globalAlpha = object.opacity;
+      if (objectImage) {
+        const size = object.scale * 640;
+        context.drawImage(objectImage, -size / 2, -size / 2, size, size);
+      } else {
+        context.fillStyle = '#35c9a1';
+        context.beginPath();
+        context.arc(0, 0, object.scale * 320, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.restore();
+    }
   }
 
   private prepareDisplayFrame(rgba: Uint8ClampedArray, faces: WasmFace[]): Uint8ClampedArray {
@@ -298,6 +356,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       scale: this.objectScale(),
       rotation: this.objectRotation(),
       opacity: this.objectOpacity(),
+      depthStrength: this.objectDepthStrength(),
     };
   }
 
@@ -315,5 +374,37 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       };
       image.src = objectUrl;
     });
+  }
+
+  private loadImageSource(source: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not prepare the object image'));
+      image.src = source;
+    });
+  }
+
+  private async prepareObjectImage(image: HTMLImageElement): Promise<HTMLImageElement> {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) {
+      throw new Error('Could not prepare object image data');
+    }
+
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    for (let index = 0; index < pixels.data.length; index += 4) {
+      const isNearBlack = pixels.data[index] < 16
+        && pixels.data[index + 1] < 16
+        && pixels.data[index + 2] < 16;
+      if (isNearBlack) {
+        pixels.data[index + 3] = 0;
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    return this.loadImageSource(canvas.toDataURL('image/png'));
   }
 }

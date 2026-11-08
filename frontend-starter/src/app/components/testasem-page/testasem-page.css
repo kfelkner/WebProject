@@ -29,6 +29,18 @@ canvas {
   object-fit: cover;
 }
 
+#cameraFallback {
+  display: none;
+}
+
+.camera-fallback #cameraOutput {
+  display: none;
+}
+
+.camera-fallback #cameraFallback {
+  display: block;
+}
+
 .camera p {
   margin: 0;
   color: #61756f;
@@ -40,5 +52,9 @@ canvas {
 }
 
 input[type='range'] {
+  width: 100%;
+}
+
+input[type='file'] {
   width: 100%;
 }

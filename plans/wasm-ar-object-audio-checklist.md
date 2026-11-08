@@ -76,6 +76,8 @@ Commit milestone: `render static shader object`.
 
 **Goal:** Turn a user image into a reusable shader object.
 
+Current progress: the texture-upload slice and a luminance-derived depth texture are implemented. The depth texture drives a shader lighting/parallax-strength preview; full mesh displacement remains a later refinement.
+
 Implementation:
 
 - Accept PNG first and validate MIME type, dimensions, and size.

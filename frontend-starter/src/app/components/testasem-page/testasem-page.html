@@ -1,9 +1,10 @@
 <section class="card">
   <h1>TestAsem</h1>
   <p>Wasm module status: {{ status() }}</p>
-  <div class="camera">
+  <div class="camera" [class.camera-fallback]="renderingMode() === 'canvas'">
     <video #cameraVideo autoplay muted playsinline></video>
-    <canvas #cameraOutput aria-label="Filtered camera output"></canvas>
+    <canvas id="cameraOutput" #cameraOutput aria-label="Filtered camera output"></canvas>
+    <canvas id="cameraFallback" #cameraFallback aria-label="Filtered camera fallback output"></canvas>
     <p>Renderer: {{ renderingMode() }}</p>
     <div class="object-controls">
       <button type="button" (click)="toggleObject()">
@@ -24,6 +25,18 @@
         <input type="range" min="0.05" max="0.8" step="0.01"
           [value]="objectScale()" (input)="updateObjectScale($event)" />
       </label>
+      <label>
+        Depth strength
+        <input type="range" min="0" max="1" step="0.01"
+          [value]="objectDepthStrength()" (input)="updateObjectDepth($event)" />
+      </label>
+      <label>
+        Upload object image
+        <input type="file" accept="image/png,image/jpeg" (change)="processObjectImage($event)" />
+      </label>
+      @if (selectedObjectFile()) {
+        <p>Object: {{ selectedObjectFile() }}</p>
+      }
     </div>
     <div class="row">
       <button type="button" (click)="startCamera()" [disabled]="cameraRunning()">

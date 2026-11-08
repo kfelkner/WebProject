@@ -6,6 +6,7 @@ export interface WebglObjectOptions {
   scale: number;
   rotation: number;
   opacity: number;
+  depthStrength: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -15,9 +16,11 @@ export class WebglCameraRendererService {
   private objectProgram: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
   private objectTexture: WebGLTexture | null = null;
+  private depthTexture: WebGLTexture | null = null;
   private positionBuffer: WebGLBuffer | null = null;
   private objectPositionBuffer: WebGLBuffer | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  private objectImage: HTMLImageElement | null = null;
 
   initialize(canvas: HTMLCanvasElement): void {
     const context = canvas.getContext('webgl2', { alpha: false });
@@ -33,7 +36,7 @@ export class WebglCameraRendererService {
        in vec2 aPosition;
        out vec2 vTextureCoordinate;
        void main() {
-         vTextureCoordinate = (aPosition + 1.0) * 0.5;
+         vTextureCoordinate = vec2((aPosition.x + 1.0) * 0.5, (1.0 - aPosition.y) * 0.5);
          gl_Position = vec4(aPosition, 0.0, 1.0);
        }`,
       `#version 300 es
@@ -48,7 +51,9 @@ export class WebglCameraRendererService {
     this.objectProgram = this.createProgram(
       context,
       `#version 300 es
+       precision mediump float;
        in vec2 aPosition;
+       in vec2 aTextureCoordinate;
        uniform vec2 uPosition;
        uniform float uScale;
        uniform float uRotation;
@@ -58,29 +63,39 @@ export class WebglCameraRendererService {
          float sine = sin(uRotation);
          mat2 rotation = mat2(cosine, -sine, sine, cosine);
          vec2 scaledPosition = rotation * aPosition * uScale;
-         vTextureCoordinate = (aPosition + 1.0) * 0.5;
+         vTextureCoordinate = aTextureCoordinate;
          gl_Position = vec4(scaledPosition + uPosition, 0.0, 1.0);
        }`,
       `#version 300 es
        precision mediump float;
        uniform sampler2D uObject;
+       uniform sampler2D uDepth;
+       uniform float uDepthStrength;
        uniform float uOpacity;
        in vec2 vTextureCoordinate;
        out vec4 outColor;
        void main() {
+         float depth = texture(uDepth, vTextureCoordinate).r;
          vec4 color = texture(uObject, vTextureCoordinate);
+         float lighting = mix(0.65, 1.35, depth);
+         color.rgb *= mix(1.0, lighting, uDepthStrength);
          outColor = vec4(color.rgb, color.a * uOpacity);
        }`,
     );
     this.texture = context.createTexture();
     this.objectTexture = context.createTexture();
+    this.depthTexture = context.createTexture();
     this.positionBuffer = context.createBuffer();
     this.objectPositionBuffer = context.createBuffer();
-    if (!this.texture || !this.objectTexture || !this.positionBuffer || !this.objectPositionBuffer) {
+    if (!this.texture || !this.objectTexture || !this.depthTexture ||
+        !this.positionBuffer || !this.objectPositionBuffer) {
       throw new Error('Could not create WebGL camera resources');
     }
 
     context.bindTexture(context.TEXTURE_2D, this.texture);
+    this.configureCameraTexture(context, this.texture);
+    context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, false);
+    context.pixelStorei(context.UNPACK_ALIGNMENT, 1);
     context.bindBuffer(context.ARRAY_BUFFER, this.positionBuffer);
     context.bufferData(
       context.ARRAY_BUFFER,
@@ -90,7 +105,7 @@ export class WebglCameraRendererService {
     context.bindBuffer(context.ARRAY_BUFFER, this.objectPositionBuffer);
     context.bufferData(
       context.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      this.createObjectMesh(16),
       context.STATIC_DRAW,
     );
     context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, true);
@@ -98,11 +113,17 @@ export class WebglCameraRendererService {
     context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR);
     context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE);
     context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE);
-    this.createTestObjectTexture(context, this.objectTexture);
+    this.configureObjectTexture(context, this.objectTexture);
+    this.configureObjectTexture(context, this.depthTexture);
+    this.createTestObjectTexture(context, this.objectTexture, this.depthTexture);
+    if (this.objectImage) {
+      this.uploadObjectTexture(this.objectImage);
+    }
     context.useProgram(this.program);
     context.uniform1i(context.getUniformLocation(this.program, 'uCamera'), 0);
     context.useProgram(this.objectProgram);
     context.uniform1i(context.getUniformLocation(this.objectProgram, 'uObject'), 0);
+    context.uniform1i(context.getUniformLocation(this.objectProgram, 'uDepth'), 1);
   }
 
   render(
@@ -123,9 +144,12 @@ export class WebglCameraRendererService {
     canvas.width = width;
     canvas.height = height;
     context.viewport(0, 0, width, height);
+    context.clearColor(0, 0, 0, 1);
+    context.clear(context.COLOR_BUFFER_BIT);
     context.useProgram(program);
     context.activeTexture(context.TEXTURE0);
     context.bindTexture(context.TEXTURE_2D, texture);
+    context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, false);
     context.texImage2D(
       context.TEXTURE_2D,
       0,
@@ -138,6 +162,7 @@ export class WebglCameraRendererService {
       rgba,
     );
 
+    context.bindBuffer(context.ARRAY_BUFFER, positionBuffer);
     const position = context.getAttribLocation(program, 'aPosition');
     context.enableVertexAttribArray(position);
     context.vertexAttribPointer(position, 2, context.FLOAT, false, 0, 0);
@@ -147,6 +172,38 @@ export class WebglCameraRendererService {
     }
   }
 
+  setObjectImage(image: HTMLImageElement): void {
+    this.objectImage = image;
+    if (!this.context || !this.objectTexture) {
+      return;
+    }
+    this.uploadObjectTexture(image);
+  }
+
+  isInitialized(): boolean {
+    return this.context !== null && this.objectProgram !== null;
+  }
+
+  private uploadObjectTexture(image: HTMLImageElement): void {
+    const context = this.context;
+    const texture = this.objectTexture;
+    if (!context || !texture) {
+      throw new Error('WebGL object renderer is not initialized');
+    }
+
+    context.bindTexture(context.TEXTURE_2D, texture);
+    context.texImage2D(
+      context.TEXTURE_2D,
+      0,
+      context.RGBA,
+      context.RGBA,
+      context.UNSIGNED_BYTE,
+      image,
+    );
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR);
+    this.updateDepthTexture(context, this.depthTexture, image);
+  }
+
   dispose(): void {
     if (this.context) {
       if (this.texture) {
@@ -154,6 +211,9 @@ export class WebglCameraRendererService {
       }
       if (this.objectTexture) {
         this.context.deleteTexture(this.objectTexture);
+      }
+      if (this.depthTexture) {
+        this.context.deleteTexture(this.depthTexture);
       }
       if (this.positionBuffer) {
         this.context.deleteBuffer(this.positionBuffer);
@@ -173,6 +233,7 @@ export class WebglCameraRendererService {
     this.objectProgram = null;
     this.texture = null;
     this.objectTexture = null;
+    this.depthTexture = null;
     this.positionBuffer = null;
     this.objectPositionBuffer = null;
     this.canvas = null;
@@ -182,8 +243,9 @@ export class WebglCameraRendererService {
     const context = this.context;
     const program = this.objectProgram;
     const texture = this.objectTexture;
+    const depthTexture = this.depthTexture;
     const positionBuffer = this.objectPositionBuffer;
-    if (!context || !program || !texture || !positionBuffer) {
+    if (!context || !program || !texture || !depthTexture || !positionBuffer) {
       throw new Error('WebGL object renderer is not initialized');
     }
 
@@ -192,10 +254,15 @@ export class WebglCameraRendererService {
     context.blendFunc(context.SRC_ALPHA, context.ONE_MINUS_SRC_ALPHA);
     context.activeTexture(context.TEXTURE0);
     context.bindTexture(context.TEXTURE_2D, texture);
+    context.activeTexture(context.TEXTURE1);
+    context.bindTexture(context.TEXTURE_2D, depthTexture);
     context.bindBuffer(context.ARRAY_BUFFER, positionBuffer);
     const position = context.getAttribLocation(program, 'aPosition');
+    const textureCoordinate = context.getAttribLocation(program, 'aTextureCoordinate');
     context.enableVertexAttribArray(position);
-    context.vertexAttribPointer(position, 2, context.FLOAT, false, 0, 0);
+    context.enableVertexAttribArray(textureCoordinate);
+    context.vertexAttribPointer(position, 2, context.FLOAT, false, 16, 0);
+    context.vertexAttribPointer(textureCoordinate, 2, context.FLOAT, false, 16, 8);
     context.uniform2f(
       context.getUniformLocation(program, 'uPosition'),
       object.x * 2 - 1,
@@ -203,14 +270,39 @@ export class WebglCameraRendererService {
     );
     context.uniform1f(context.getUniformLocation(program, 'uScale'), object.scale);
     context.uniform1f(context.getUniformLocation(program, 'uRotation'), object.rotation);
+    context.uniform1f(
+      context.getUniformLocation(program, 'uDepthStrength'),
+      object.depthStrength,
+    );
     context.uniform1f(context.getUniformLocation(program, 'uOpacity'), object.opacity);
-    context.drawArrays(context.TRIANGLE_STRIP, 0, 4);
+    context.drawArrays(context.TRIANGLES, 0, 16 * 16 * 6);
     context.disable(context.BLEND);
+  }
+
+  private createObjectMesh(cells: number): Float32Array {
+    const vertices: number[] = [];
+    for (let row = 0; row < cells; row += 1) {
+      for (let column = 0; column < cells; column += 1) {
+        const x0 = column / cells;
+        const x1 = (column + 1) / cells;
+        const y0 = row / cells;
+        const y1 = (row + 1) / cells;
+        const points = [
+          [x0, y0], [x1, y0], [x0, y1],
+          [x0, y1], [x1, y0], [x1, y1],
+        ];
+        for (const [x, y] of points) {
+          vertices.push(x * 2 - 1, y * 2 - 1, x, y);
+        }
+      }
+    }
+    return new Float32Array(vertices);
   }
 
   private createTestObjectTexture(
     context: WebGL2RenderingContext,
     texture: WebGLTexture,
+    depthTexture: WebGLTexture,
   ): void {
     const image = document.createElement('canvas');
     image.width = 128;
@@ -239,7 +331,74 @@ export class WebglCameraRendererService {
 
     context.bindTexture(context.TEXTURE_2D, texture);
     context.texImage2D(context.TEXTURE_2D, 0, context.RGBA, context.RGBA, context.UNSIGNED_BYTE, image);
-    context.generateMipmap(context.TEXTURE_2D);
+    this.updateDepthTexture(context, depthTexture, image);
+  }
+
+  private updateDepthTexture(
+    context: WebGL2RenderingContext,
+    texture: WebGLTexture | null,
+    image: HTMLCanvasElement | HTMLImageElement,
+  ): void {
+    if (!texture) {
+      throw new Error('Object depth texture is not initialized');
+    }
+    const depthCanvas = document.createElement('canvas');
+    depthCanvas.width = image.width;
+    depthCanvas.height = image.height;
+    const depthContext = depthCanvas.getContext('2d', { willReadFrequently: true });
+    if (!depthContext) {
+      throw new Error('Could not create object depth data');
+    }
+    depthContext.drawImage(image, 0, 0);
+    const pixels = depthContext.getImageData(0, 0, image.width, image.height);
+    for (let index = 0; index < pixels.data.length; index += 4) {
+      const alpha = pixels.data[index + 3] / 255;
+      const x = (index / 4) % image.width;
+      const y = Math.floor(index / 4 / image.width);
+      const normalizedX = (x / Math.max(image.width - 1, 1)) * 2 - 1;
+      const normalizedY = (y / Math.max(image.height - 1, 1)) * 2 - 1;
+      const distance = Math.min(Math.sqrt(normalizedX ** 2 + normalizedY ** 2), 1);
+      const depth = alpha > 0 ? 1 - distance : 0.5;
+      pixels.data[index] = depth * 255;
+      pixels.data[index + 1] = depth * 255;
+      pixels.data[index + 2] = depth * 255;
+      pixels.data[index + 3] = 255;
+    }
+    depthContext.putImageData(pixels, 0, 0);
+    context.bindTexture(context.TEXTURE_2D, texture);
+    context.texImage2D(
+      context.TEXTURE_2D,
+      0,
+      context.RGBA,
+      context.RGBA,
+      context.UNSIGNED_BYTE,
+      depthCanvas,
+    );
+  }
+
+  private configureObjectTexture(
+    context: WebGL2RenderingContext,
+    texture: WebGLTexture | null,
+  ): void {
+    if (!texture) {
+      throw new Error('Object texture is not initialized');
+    }
+    context.bindTexture(context.TEXTURE_2D, texture);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE);
+  }
+
+  private configureCameraTexture(
+    context: WebGL2RenderingContext,
+    texture: WebGLTexture,
+  ): void {
+    context.bindTexture(context.TEXTURE_2D, texture);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE);
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE);
   }
 
   private createProgram(
