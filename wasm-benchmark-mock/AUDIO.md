@@ -13,6 +13,11 @@ The native implementation uses a Hann window and radix-2 FFT. The input buffer
 is reused for every block, and the C API reports explicit errors for invalid
 state or block sizes.
 
+Band values use an 8x stronger display gain than the initial calibration while
+remaining clamped to `0-1`. Typical music may produce values around `0.02-0.2`,
+with a dominant band sometimes reaching `0.1-0.4`. Exact values depend on
+recording level, frequency content, and playback volume.
+
 ## Native validation
 
 ```powershell

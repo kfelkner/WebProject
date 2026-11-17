@@ -13,6 +13,9 @@ import {
   WebglObjectOptions,
 } from '../../shared/services/webgl-camera-renderer.service';
 import { FaceLandmarkerService } from '../../shared/services/face-landmarker.service';
+import { AudioFeatures, AudioWasmService } from '../../shared/services/audio-wasm.service';
+import { Track } from '../../shared/models/track.model';
+import { TrackService } from '../../shared/services/track.service';
 
 @Component({
   templateUrl: './testasem-page.html',
@@ -22,6 +25,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private readonly wasm = inject(WasmService);
   private readonly webgl = inject(WebglCameraRendererService);
   private readonly faceLandmarker = inject(FaceLandmarkerService);
+  private readonly audioWasm = inject(AudioWasmService);
+  private readonly trackService = inject(TrackService);
   @ViewChild('cameraVideo') private cameraVideo?: ElementRef<HTMLVideoElement>;
   @ViewChild('cameraOutput') private cameraOutput?: ElementRef<HTMLCanvasElement>;
   @ViewChild('cameraFallback') private cameraFallback?: ElementRef<HTMLCanvasElement>;
@@ -32,6 +37,14 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private cameraFrameBusy = false;
   private cameraFrameNumber = 0;
   private landmarkRoll = 0;
+  private audioContext: AudioContext | null = null;
+  private audioAnalyser: AnalyserNode | null = null;
+  private audioSource: MediaElementAudioSourceNode | null = null;
+  private audioSamples = new Float32Array(1024);
+  private audioReady = false;
+  private audioInitializing: Promise<void> | null = null;
+  readonly audioUrl = signal('');
+  private trackLoadRequest = 0;
   private objectImage: HTMLImageElement | null = null;
   private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
   readonly status = signal('Loading');
@@ -49,6 +62,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly objectOpacity = signal(1);
   readonly objectDepthStrength = signal(0);
   readonly selectedObjectFile = signal('');
+  readonly tracks = signal<Track[]>([]);
+  readonly selectedTrackId = signal('');
+  readonly audioFeatures = signal<AudioFeatures | null>(null);
+  readonly audioStatus = signal('');
   readonly faceTrackingEnabled = signal(false);
   readonly landmarkTrackingEnabled = signal(false);
   private trackedFaceVisible = false;
@@ -61,6 +78,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private trackingConfirmed = false;
 
   async ngOnInit(): Promise<void> {
+    this.loadTracks();
     try {
       await this.wasm.initialize(640, 480);
       this.status.set('Ready');
@@ -76,6 +94,14 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.stopCamera();
     this.wasm.shutdown();
     this.faceLandmarker.close();
+    this.audioWasm.shutdown();
+    this.audioReady = false;
+    this.audioInitializing = null;
+    this.audioSource?.disconnect();
+    this.audioContext?.close();
+    if (this.audioUrl()) {
+      URL.revokeObjectURL(this.audioUrl());
+    }
   }
 
   async startCamera(): Promise<void> {
@@ -220,6 +246,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     if (!file) {
       return;
     }
+
     if (!file.type.startsWith('image/')) {
       this.error.set('Please select a PNG or JPG image for the object');
       return;
@@ -236,6 +263,79 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       console.error('[TestAsemPage] Object image loading failed', error);
       this.error.set(error instanceof Error ? error.message : 'Could not load object image');
     }
+  }
+
+  selectTrack(event: Event): void {
+    const trackId = (event.target as HTMLSelectElement).value;
+    const track = this.tracks().find((item) => item.id === trackId);
+    if (track) {
+      this.loadTrack(track);
+    }
+  }
+
+  async analyzeAudio(audio: HTMLAudioElement): Promise<void> {
+    try {
+      if (!this.audioContext) {
+        this.audioContext = new AudioContext();
+        this.audioAnalyser = this.audioContext.createAnalyser();
+        this.audioAnalyser.fftSize = 1024;
+        this.audioAnalyser.smoothingTimeConstant = 0;
+        this.audioSource = this.audioContext.createMediaElementSource(audio);
+        this.audioSource.connect(this.audioAnalyser);
+        this.audioAnalyser.connect(this.audioContext.destination);
+      }
+      if (!this.audioInitializing) {
+        this.audioInitializing = this.audioWasm.initialize(
+          this.audioContext.sampleRate,
+          1024,
+        );
+      }
+      await this.audioInitializing;
+      this.audioReady = true;
+      await this.audioContext.resume();
+      this.audioStatus.set('Audio analysis active');
+    } catch (error) {
+      console.error('[TestAsemPage] Audio analysis failed', error);
+      this.audioReady = false;
+      this.audioInitializing = null;
+      this.audioStatus.set('Audio analysis unavailable');
+      this.error.set(error instanceof Error ? error.message : 'Could not analyze audio');
+    }
+  }
+
+  private loadTracks(): void {
+    this.trackService.list(1, 50).subscribe({
+      next: (response) => this.tracks.set(response.items),
+      error: (error) => {
+        console.error('[TestAsemPage] Track loading failed', error);
+        this.audioStatus.set('Could not load tracks');
+      },
+    });
+  }
+
+  private loadTrack(track: Track): void {
+    const requestId = ++this.trackLoadRequest;
+    this.audioStatus.set('Loading track');
+    this.trackService.audio(track.id).subscribe({
+      next: (blob) => {
+        if (requestId !== this.trackLoadRequest) {
+          return;
+        }
+        if (this.audioUrl()) {
+          URL.revokeObjectURL(this.audioUrl());
+        }
+        this.audioUrl.set(URL.createObjectURL(blob));
+        this.selectedTrackId.set(track.id);
+        this.audioStatus.set('Track ready');
+      },
+      error: (error) => {
+        if (requestId !== this.trackLoadRequest) {
+          return;
+        }
+        console.error('[TestAsemPage] Track loading failed', error);
+        this.audioStatus.set('Could not load track');
+      },
+    });
   }
 
   private async toGrayscaleFrame(file: File, width: number, height: number): Promise<Uint8Array> {
@@ -289,6 +389,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         const result = this.wasm.processFrame(grayscale);
         const candidates = this.filterFaceCandidates(result.faces);
         const validFaces = this.updateFaceTracking(candidates);
+        this.processAudioFrame();
         if (this.landmarkTrackingEnabled() && this.cameraFrameNumber % 3 === 0) {
           const pose = this.faceLandmarker.detect(video, performance.now());
           if (pose) {
@@ -524,8 +625,28 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       if (isNearBlack) {
         pixels.data[index + 3] = 0;
       }
+
     }
     context.putImageData(pixels, 0, 0);
     return this.loadImageSource(canvas.toDataURL('image/png'));
+  }
+
+  private processAudioFrame(): void {
+    if (
+      !this.audioReady
+      || !this.audioAnalyser
+      || !this.audioContext
+      || this.audioContext.state !== 'running'
+    ) {
+      return;
+    }
+    this.audioAnalyser.getFloatTimeDomainData(this.audioSamples);
+    try {
+      this.audioFeatures.set(this.audioWasm.process(this.audioSamples));
+    } catch (error) {
+      console.error('[TestAsemPage] Audio frame analysis failed', error);
+      this.audioReady = false;
+      this.audioStatus.set('Audio analysis unavailable');
+    }
   }
 }

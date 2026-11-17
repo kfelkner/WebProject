@@ -176,6 +176,8 @@ Commit milestone: `add native Wasm audio analysis core`.
 
 **Goal:** Analyze the tracks already available in the application.
 
+Current progress: track selection, blob loading, HTML audio playback, Web Audio analyser capture, and the Wasm feature bridge are implemented on `TestAsem`. The camera render loop currently feeds one fixed 1024-sample block per frame and displays RMS/band values for browser validation.
+
 Implementation:
 
 - Add track selection and play/pause state to the page or a dedicated service.
@@ -193,6 +195,8 @@ Validation:
 - Silence and pause reduce the values.
 - No unbounded PCM queue grows.
 - Audio cleanup works on route navigation.
+
+Current validation: `npm run build` passes. Browser validation remains: open `/testasem`, select a track, start playback, and confirm the displayed RMS/band values change.
 
 Commit milestone: `connect tracks to Wasm audio analysis`.
 

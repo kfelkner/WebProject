@@ -104,7 +104,7 @@ AudioFeatures AudioAnalyzer::process(std::size_t sampleCount) {
     }
   }
 
-  const float scale = 8.0f / halfSize;
+  const float scale = 64.0f / halfSize;
   features_.rms = smooth(features_.rms, std::min(1.0f, std::sqrt(sumSquares / sampleCount) * 2.0f));
   features_.bass = smooth(features_.bass, std::min(1.0f, bassEnergy * scale));
   features_.mid = smooth(features_.mid, std::min(1.0f, midEnergy * scale));

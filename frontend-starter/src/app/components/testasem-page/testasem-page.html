@@ -20,6 +20,25 @@
         Enable landmark-based head rotation
       </label>
       <label>
+        Audio track
+        <select [value]="selectedTrackId()" (change)="selectTrack($event)">
+          <option value="">Select a track</option>
+          @for (track of tracks(); track track.id) {
+            <option [value]="track.id">{{ track.title }}</option>
+          }
+        </select>
+      </label>
+      @if (audioUrl()) {
+        <audio #trackAudio [src]="audioUrl()" controls (play)="analyzeAudio(trackAudio)"></audio>
+        <p>{{ audioStatus() }}</p>
+        @if (audioFeatures(); as features) {
+          <p>
+            RMS {{ features.rms.toFixed(3) }} · Bass {{ features.bass.toFixed(3) }} ·
+            Mid {{ features.mid.toFixed(3) }} · Treble {{ features.treble.toFixed(3) }}
+          </p>
+        }
+      }
+      <label>
         Object horizontal position
         <input type="range" min="0" max="1" step="0.01"
           [value]="objectX()" (input)="updateObjectPosition('x', $event)"
