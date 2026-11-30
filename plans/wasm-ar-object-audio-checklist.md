@@ -204,25 +204,22 @@ Commit milestone: `connect tracks to Wasm audio analysis`.
 
 **Goal:** Map stable audio features to visible object animation.
 
-Current progress: the WebGL object receives bounded audio-reactive values. Bass affects scale and depth, onset adds a pulse, and the combined band intensity changes object brightness. The behavior can be disabled from the `TestAsem` controls for A/B comparison.
+Current implementation: `TestAsem` maps bass to scale, mid to horizontal sway, treble to vertical float and depth lighting, and onset to a scale/position/depth pulse. Combined features control shader brightness. All effects are bounded and can be disabled. Audio offsets are removed when playback is paused or audio reactivity is disabled; face tracking remains independent.
 
 Implementation:
 
-- Add shader uniforms for time, bass, mid, treble, onset, beat pulse, and intensity.
-- Map bass to scale/depth.
-- Map mid energy to orbital or lateral movement.
-- Map treble to color/edge intensity.
-- Map onset to a short pulse envelope.
-- Clamp and smooth all values before uploading uniforms.
-- Add sensitivity and enable/disable controls.
-- Use time-based animation when audio is paused or unavailable.
+- Tune the current feature-to-transform gains based on browser playback.
+- Consider user-adjustable sensitivity if fixed gains prove insufficient.
+- Keep all motion bounded and gated by active playback.
 
 Validation:
 
 - The object reacts visibly but smoothly.
 - Sudden spikes do not create unusable jumps.
-- Changing sensitivity changes the effect strength.
-- Audio disabled produces stable fallback animation.
+- Disabling audio reactivity or pausing playback removes audio-driven motion.
+- Face tracking continues to provide the base anchor independently of audio.
+
+Current validation: Angular build passes and the user confirmed the current motion is good. Further gain tuning can be done as part of browser testing.
 
 Commit milestone: `add rhythm-reactive shader animation`.
 

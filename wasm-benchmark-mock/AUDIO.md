@@ -18,6 +18,29 @@ remaining clamped to `0-1`. Typical music may produce values around `0.02-0.2`,
 with a dominant band sometimes reaching `0.1-0.4`. Exact values depend on
 recording level, frequency content, and playback volume.
 
+## Browser object animation
+
+On `TestAsem`, audio-reactive animation is enabled by its checkbox and only
+uses features while the selected track is playing. Pausing, ending, or
+disabling audio reactivity removes the audio-driven offsets; face tracking can
+continue independently.
+
+The current mappings are intentionally bounded in the Angular scene logic:
+
+| Audio feature | Object response |
+| --- | --- |
+| Bass | Scale pulse: `min(0.5, bass * 1.5 + onset * 0.5)` above the base scale |
+| Mid | Horizontal sway: sinusoidal movement capped at `0.06` normalized screen width |
+| Treble | Vertical float capped at `0.05` normalized screen height; also increases depth lighting |
+| Onset | Brief upward offset, scale pulse, and additional depth lighting |
+| Combined bands and onset | Shader brightness increase capped at 30% |
+
+Depth lighting is the manually selected depth strength plus `treble * 1.5`
+and `onset * 0.5`, clamped to `0-1`. The face tracker supplies the base
+position and scale when enabled; the audio offsets are layered on top. These
+gains are tuning values rather than physical units, so they can be adjusted
+for stronger or calmer movement without changing the FFT feature definitions.
+
 ## Native validation
 
 ```powershell
@@ -27,5 +50,5 @@ ctest --test-dir .\wasm-benchmark-mock\build-core -C Release --output-on-failure
 ```
 
 The tests cover invalid lifecycle calls, silence, buffer bounds, and a
-deterministic low-frequency sine signal. Track playback and browser audio
-capture are intentionally part of the next milestone.
+deterministic low-frequency sine signal. Browser track playback and audio
+capture are integrated in the `TestAsem` page.

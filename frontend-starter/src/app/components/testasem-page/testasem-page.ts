@@ -527,16 +527,22 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       : null;
     const bass = features?.bass ?? 0;
     const mid = features?.mid ?? 0;
+    const treble = features?.treble ?? 0;
     const onset = features?.onset ?? 0;
-    const sway = features
-      ? Math.sin(performance.now() * 0.004) * Math.min(0.04, mid * 0.2)
+    const now = performance.now();
+    const horizontalSway = features
+      ? Math.sin(now * 0.004) * Math.min(0.06, mid * 0.35)
       : 0;
-    const x = Math.min(0.96, Math.max(0.04, baseX + sway));
-    const y = Math.min(0.96, Math.max(0.04, baseY - bass * 0.08 - onset * 0.04));
-    const scale = baseScale * (1 + bass * 0.6 + onset * 0.2);
+    const verticalFloat = features
+      ? Math.sin(now * 0.007) * Math.min(0.05, treble * 0.2)
+      : 0;
+    const x = Math.min(0.96, Math.max(0.04, baseX + horizontalSway));
+    const y = Math.min(0.96, Math.max(0.04, baseY + verticalFloat - onset * 0.04));
+    const scalePulse = Math.min(0.5, bass * 1.5 + onset * 0.5);
+    const scale = baseScale * (1 + scalePulse);
     const depthStrength = Math.min(
       1,
-      this.objectDepthStrength() + bass * 0.5 + onset * 0.25,
+      this.objectDepthStrength() + treble * 1.5 + onset * 0.5,
     );
     return {
       x,
