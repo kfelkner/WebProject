@@ -28,8 +28,15 @@
           }
         </select>
       </label>
+      <label>
+        <input type="checkbox" [checked]="audioReactiveEnabled()"
+          (change)="toggleAudioReactive()" />
+        Enable audio-reactive object animation
+      </label>
       @if (audioUrl()) {
-        <audio #trackAudio [src]="audioUrl()" controls (play)="analyzeAudio(trackAudio)"></audio>
+        <audio #trackAudio [src]="audioUrl()" controls
+          (play)="analyzeAudio(trackAudio)" (pause)="stopAudioAnalysis()"
+          (ended)="stopAudioAnalysis()"></audio>
         <p>{{ audioStatus() }}</p>
         @if (audioFeatures(); as features) {
           <p>

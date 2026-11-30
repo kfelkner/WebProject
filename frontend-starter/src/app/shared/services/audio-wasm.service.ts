@@ -79,6 +79,10 @@ export class AudioWasmService {
     };
   }
 
+  reset(): void {
+    this.module?._audio_reset();
+  }
+
   shutdown(): void {
     if (this.module && this.outputPointer) {
       this.module._free(this.outputPointer);

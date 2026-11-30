@@ -7,6 +7,7 @@ export interface WebglObjectOptions {
   rotation: number;
   opacity: number;
   depthStrength: number;
+  audioIntensity: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -72,6 +73,7 @@ export class WebglCameraRendererService {
        uniform sampler2D uDepth;
        uniform float uDepthStrength;
        uniform float uOpacity;
+       uniform float uAudioIntensity;
        in vec2 vTextureCoordinate;
        out vec4 outColor;
        void main() {
@@ -79,6 +81,7 @@ export class WebglCameraRendererService {
          vec4 color = texture(uObject, vTextureCoordinate);
          float lighting = mix(0.65, 1.35, depth);
          color.rgb *= mix(1.0, lighting, uDepthStrength);
+         color.rgb *= 1.0 + uAudioIntensity * 0.3;
          outColor = vec4(color.rgb, color.a * uOpacity);
        }`,
     );
@@ -277,6 +280,10 @@ export class WebglCameraRendererService {
       object.depthStrength,
     );
     context.uniform1f(context.getUniformLocation(program, 'uOpacity'), object.opacity);
+    context.uniform1f(
+      context.getUniformLocation(program, 'uAudioIntensity'),
+      object.audioIntensity,
+    );
     context.drawArrays(context.TRIANGLES, 0, 16 * 16 * 6);
     context.disable(context.BLEND);
   }

@@ -204,6 +204,8 @@ Commit milestone: `connect tracks to Wasm audio analysis`.
 
 **Goal:** Map stable audio features to visible object animation.
 
+Current progress: the WebGL object receives bounded audio-reactive values. Bass affects scale and depth, onset adds a pulse, and the combined band intensity changes object brightness. The behavior can be disabled from the `TestAsem` controls for A/B comparison.
+
 Implementation:
 
 - Add shader uniforms for time, bass, mid, treble, onset, beat pulse, and intensity.

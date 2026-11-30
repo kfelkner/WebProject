@@ -43,6 +43,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private audioSamples = new Float32Array(1024);
   private audioReady = false;
   private audioInitializing: Promise<void> | null = null;
+  private audioElement: HTMLAudioElement | null = null;
   readonly audioUrl = signal('');
   private trackLoadRequest = 0;
   private objectImage: HTMLImageElement | null = null;
@@ -66,9 +67,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly selectedTrackId = signal('');
   readonly audioFeatures = signal<AudioFeatures | null>(null);
   readonly audioStatus = signal('');
+  readonly audioReactiveEnabled = signal(true);
   readonly faceTrackingEnabled = signal(false);
   readonly landmarkTrackingEnabled = signal(false);
   private trackedFaceVisible = false;
+  private lastTrackedFace: WasmFace | null = null;
   private missedFaceFrames = 0;
   private smoothedFaceX = 0.5;
   private smoothedFaceY = 0.3;
@@ -218,6 +221,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.objectDepthStrength.set(Number((event.target as HTMLInputElement).value));
   }
 
+  toggleAudioReactive(): void {
+    this.audioReactiveEnabled.update((enabled) => !enabled);
+  }
+
   async processImage(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -275,6 +282,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   async analyzeAudio(audio: HTMLAudioElement): Promise<void> {
     try {
+      this.audioElement = audio;
       if (!this.audioContext) {
         this.audioContext = new AudioContext();
         this.audioAnalyser = this.audioContext.createAnalyser();
@@ -284,6 +292,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.audioSource.connect(this.audioAnalyser);
         this.audioAnalyser.connect(this.audioContext.destination);
       }
+
       if (!this.audioInitializing) {
         this.audioInitializing = this.audioWasm.initialize(
           this.audioContext.sampleRate,
@@ -303,6 +312,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     }
   }
 
+  stopAudioAnalysis(): void {
+    this.audioWasm.reset();
+    this.audioFeatures.set(null);
+    this.audioStatus.set('Track paused');
+  }
+
   private loadTracks(): void {
     this.trackService.list(1, 50).subscribe({
       next: (response) => this.tracks.set(response.items),
@@ -315,6 +330,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   private loadTrack(track: Track): void {
     const requestId = ++this.trackLoadRequest;
+    this.audioWasm.reset();
+    this.audioFeatures.set(null);
     this.audioStatus.set('Loading track');
     this.trackService.audio(track.id).subscribe({
       next: (blob) => {
@@ -502,16 +519,37 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         (this.faceTrackingEnabled() && !this.trackedFaceVisible)) {
       return null;
     }
-    const x = this.faceTrackingEnabled() ? this.smoothedFaceX : this.objectX();
-    const y = this.faceTrackingEnabled() ? this.smoothedFaceY : this.objectY();
-    const scale = this.faceTrackingEnabled() ? this.smoothedFaceScale : this.objectScale();
+    const baseX = this.faceTrackingEnabled() ? this.smoothedFaceX : this.objectX();
+    const baseY = this.faceTrackingEnabled() ? this.smoothedFaceY : this.objectY();
+    const baseScale = this.faceTrackingEnabled() ? this.smoothedFaceScale : this.objectScale();
+    const features = this.isAudioPlaybackActive()
+      ? this.audioFeatures()
+      : null;
+    const bass = features?.bass ?? 0;
+    const mid = features?.mid ?? 0;
+    const onset = features?.onset ?? 0;
+    const sway = features
+      ? Math.sin(performance.now() * 0.004) * Math.min(0.04, mid * 0.2)
+      : 0;
+    const x = Math.min(0.96, Math.max(0.04, baseX + sway));
+    const y = Math.min(0.96, Math.max(0.04, baseY - bass * 0.08 - onset * 0.04));
+    const scale = baseScale * (1 + bass * 0.6 + onset * 0.2);
+    const depthStrength = Math.min(
+      1,
+      this.objectDepthStrength() + bass * 0.5 + onset * 0.25,
+    );
     return {
       x,
       y,
       scale,
       rotation: this.landmarkTrackingEnabled() ? this.landmarkRoll : this.objectRotation(),
       opacity: this.objectOpacity(),
-      depthStrength: this.objectDepthStrength(),
+      depthStrength,
+      audioIntensity: Math.min(
+        1,
+        bass * 0.5 + (features?.mid ?? 0) * 0.25
+          + (features?.treble ?? 0) * 0.25 + onset * 0.5,
+      ),
     };
   }
 
@@ -523,7 +561,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const face = faces[0];
     if (!face) {
       this.missedFaceFrames += 1;
-      if (this.missedFaceFrames > 8) {
+      if (this.missedFaceFrames <= 15 && this.trackingConfirmed && this.lastTrackedFace) {
+        this.trackedFaceVisible = true;
+        return [this.lastTrackedFace];
+      }
+      if (this.missedFaceFrames > 15) {
         this.trackedFaceVisible = false;
       }
       if (this.missedFaceFrames > 30) {
@@ -545,17 +587,24 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const targetX = Math.min(1, Math.max(0, face.centerX / 640));
     const targetY = Math.min(1, Math.max(0, face.centerY / 480));
     const targetScale = Math.min(0.8, Math.max(0.08, (face.size / 640) * 1.25));
-    const smoothing = 0.2;
-    this.smoothedFaceX += (targetX - this.smoothedFaceX) * smoothing;
-    this.smoothedFaceY += (targetY - this.smoothedFaceY) * smoothing;
-    this.smoothedFaceScale += (targetScale - this.smoothedFaceScale) * smoothing;
+    this.smoothedFaceX = this.smoothFaceValue(this.smoothedFaceX, targetX, 0.015);
+    this.smoothedFaceY = this.smoothFaceValue(this.smoothedFaceY, targetY, 0.018);
+    this.smoothedFaceScale = this.smoothFaceValue(
+      this.smoothedFaceScale,
+      targetScale,
+      0.03,
+    );
     this.missedFaceFrames = 0;
     this.trackedFaceVisible = this.trackingConfirmed;
+    if (this.trackingConfirmed) {
+      this.lastTrackedFace = face;
+    }
     return this.trackingConfirmed ? [face] : [];
   }
 
   private resetFaceTracking(): void {
     this.trackedFaceVisible = false;
+    this.lastTrackedFace = null;
     this.missedFaceFrames = 0;
     this.candidateFace = null;
     this.candidateFaceFrames = 0;
@@ -563,6 +612,13 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.smoothedFaceX = this.objectX();
     this.smoothedFaceY = this.objectY();
     this.smoothedFaceScale = this.objectScale();
+  }
+
+  private smoothFaceValue(current: number, target: number, deadZone: number): number {
+    if (Math.abs(target - current) <= deadZone) {
+      return current;
+    }
+    return current + (target - current) * 0.08;
   }
 
   private filterFaceCandidates(faces: WasmFace[]): WasmFace[] {
@@ -636,17 +692,30 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       !this.audioReady
       || !this.audioAnalyser
       || !this.audioContext
-      || this.audioContext.state !== 'running'
+      || !this.isAudioPlaybackActive()
     ) {
       return;
     }
     this.audioAnalyser.getFloatTimeDomainData(this.audioSamples);
     try {
-      this.audioFeatures.set(this.audioWasm.process(this.audioSamples));
+      const features = this.audioWasm.process(this.audioSamples);
+      if (features.rms < 0.01) {
+        this.audioFeatures.set(null);
+        return;
+      }
+      this.audioFeatures.set(features);
     } catch (error) {
       console.error('[TestAsemPage] Audio frame analysis failed', error);
       this.audioReady = false;
       this.audioStatus.set('Audio analysis unavailable');
     }
+  }
+
+  private isAudioPlaybackActive(): boolean {
+    return this.audioReactiveEnabled()
+      && this.audioContext?.state === 'running'
+      && this.audioElement !== null
+      && !this.audioElement.paused
+      && !this.audioElement.ended;
   }
 }
