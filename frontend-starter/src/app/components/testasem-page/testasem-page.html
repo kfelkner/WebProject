@@ -11,6 +11,11 @@
         {{ objectVisible() ? 'Hide test object' : 'Show test object' }}
       </button>
       <label>
+        <input type="checkbox" [checked]="multipleObjectsEnabled()"
+          (change)="toggleMultipleObjects()" />
+        Arrange three objects around the anchor
+      </label>
+      <label>
         <input type="checkbox" [checked]="faceTrackingEnabled()" (change)="toggleFaceTracking()" />
         Attach object to first detected face
       </label>
@@ -35,13 +40,18 @@
       </label>
       @if (audioUrl()) {
         <audio #trackAudio [src]="audioUrl()" controls
-          (play)="analyzeAudio(trackAudio)" (pause)="stopAudioAnalysis()"
-          (ended)="stopAudioAnalysis()"></audio>
+          (play)="analyzeAudio(trackAudio)" (pause)="handleAudioStopped(trackAudio)"
+          (ended)="handleAudioStopped(trackAudio)"></audio>
         <p>{{ audioStatus() }}</p>
+        <button type="button" (click)="toggleAudioFeatureCapture()">
+          {{ audioFeatureCaptureActive() ? 'Stop and download capture' : 'Capture 10s audio data' }}
+        </button>
+        <p>{{ audioFeatureCaptureStatus() }}</p>
         @if (audioFeatures(); as features) {
           <p>
             RMS {{ features.rms.toFixed(3) }} · Bass {{ features.bass.toFixed(3) }} ·
-            Mid {{ features.mid.toFixed(3) }} · Treble {{ features.treble.toFixed(3) }}
+            Mid {{ features.mid.toFixed(3) }} · Treble {{ features.treble.toFixed(3) }} ·
+            Onset {{ features.onset.toFixed(3) }}
           </p>
         }
       }

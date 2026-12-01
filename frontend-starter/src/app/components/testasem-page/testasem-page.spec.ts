@@ -104,4 +104,166 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(fixture.componentInstance.cameraRunning()).toBe(false);
     expect(fixture.componentInstance.cameraStarting()).toBe(false);
   });
+
+  it('smooths landmark roll along the shortest path across the angle boundary', () => {
+    const component = fixture.componentInstance;
+    component['landmarkRoll'] = 3.1;
+    component['targetLandmarkRoll'] = -3.1;
+    component['lastLandmarkRollTimestamp'] = 0;
+
+    component['updateLandmarkRoll'](33);
+
+    expect(component['landmarkRoll']).toBeGreaterThan(3.1);
+    expect(component['landmarkRoll']).toBeLessThan(Math.PI * 2);
+  });
+
+  it('keeps the object orbit moving through quiet audio and resumes without a phase jump', () => {
+    const component = fixture.componentInstance;
+    const initialPhase = component['updateObjectOrbitPhase'](100, true);
+    const phaseDuringQuietAudio = component['updateObjectOrbitPhase'](500, true);
+
+    expect(phaseDuringQuietAudio).toBeGreaterThan(initialPhase);
+
+    const phaseWhilePaused = component['updateObjectOrbitPhase'](1000, false);
+    const phaseOnResume = component['updateObjectOrbitPhase'](2000, true);
+
+    expect(phaseOnResume).toBe(phaseWhilePaused);
+    expect(component['updateObjectOrbitPhase'](2100, true)).toBeGreaterThan(phaseOnResume);
+  });
+
+  it('limits the face-position hold to five missed detections', () => {
+    const component = fixture.componentInstance;
+    const lastFace = {
+      centerX: 320,
+      centerY: 240,
+      size: 120,
+      confidence: 1,
+    };
+    component.faceTrackingEnabled.set(true);
+    component['trackingConfirmed'] = true;
+    component['trackedFaceVisible'] = true;
+    component['lastTrackedFace'] = lastFace;
+
+    for (let miss = 0; miss < 5; miss += 1) {
+      expect(component['updateFaceTracking']([])).toEqual([lastFace]);
+    }
+
+    expect(component['updateFaceTracking']([])).toEqual([]);
+    expect(component['trackedFaceVisible']).toBe(false);
+  });
+
+  it('uses a fresh landmark face as the anchor only when both tracking options are enabled', () => {
+    const component = fixture.componentInstance;
+    const landmarkFace = {
+      centerX: 320,
+      centerY: 240,
+      size: 120,
+      confidence: 1,
+    };
+    component.faceTrackingEnabled.set(true);
+    component.landmarkTrackingEnabled.set(true);
+    component['latestLandmarkFace'] = landmarkFace;
+    component['latestLandmarkFaceFrame'] = 10;
+    component['cameraFrameNumber'] = 14;
+
+    expect(component['getRecentLandmarkFace']()).toBe(landmarkFace);
+
+    component['cameraFrameNumber'] = 15;
+    expect(component['getRecentLandmarkFace']()).toBeNull();
+  });
+
+  it('keeps ring positions independent from head roll while rotating each object', () => {
+    const component = fixture.componentInstance;
+    component.multipleObjectsEnabled.set(true);
+    component.landmarkTrackingEnabled.set(true);
+
+    component['landmarkRoll'] = 0;
+    component['updateObjectOptions'](100);
+    const initialX = component['objectInstances'][0].x;
+    const initialY = component['objectInstances'][0].y;
+
+    component['landmarkRoll'] = 1;
+    component['updateObjectOptions'](100);
+
+    expect(component['objectInstances'][0].x).toBe(initialX);
+    expect(component['objectInstances'][0].y).toBe(initialY);
+    expect(component['objectInstances'][0].rotation).toBe(1);
+  });
+
+  it('distinguishes a naturally ended track from a paused track', () => {
+    const component = fixture.componentInstance;
+
+    component.handleAudioStopped({ ended: true } as HTMLAudioElement);
+    expect(component.audioStatus()).toBe('Track ended');
+
+    component.handleAudioStopped({ ended: false } as HTMLAudioElement);
+    expect(component.audioStatus()).toBe('Track paused');
+  });
+
+  it('pops on audio hits but remains visible between hits', () => {
+    const component = fixture.componentInstance;
+    component['isAudioPlaybackActive'] = vi.fn().mockReturnValue(true);
+    component.audioFeatures.set({
+      rms: 0.8,
+      bass: 1,
+      mid: 0.5,
+      treble: 0.5,
+      onset: 1,
+    });
+
+    component['updateObjectOptions'](100);
+    const hitScale = component['objectInstances'][0].scale;
+    const hitOpacity = component['objectInstances'][0].opacity;
+
+    component.audioFeatures.set(null);
+    component['updateObjectOptions'](133);
+
+    expect(hitScale).toBeGreaterThan(component.objectScale() * 2.5);
+    expect(hitOpacity).toBe(1);
+    expect(component['objectInstances'][0].scale).toBe(component.objectScale() * 0.55);
+    expect(component['objectInstances'][0].opacity).toBe(0.45);
+  });
+
+  it('exports all analyzer bands and onset in the audio capture CSV', () => {
+    const component = fixture.componentInstance;
+    const csv = component['buildAudioFeatureCsv']([{
+      elapsedMs: 33,
+      trackTimeSeconds: 12.5,
+      rms: 0.8,
+      bass: 0.7,
+      mid: 0.4,
+      treble: 0.2,
+      onset: 0.9,
+    }]);
+
+    expect(csv.split('\n')[0]).toBe('elapsed_ms,track_time_s,rms,bass,mid,treble,onset');
+    expect(csv.split('\n')[1]).toBe('33,12.500,0.800000,0.700000,0.400000,0.200000,0.900000');
+  });
+
+  it('maps captured onset peaks to a visibly stronger pulse than the troughs', () => {
+    const component = fixture.componentInstance;
+    component['isAudioPlaybackActive'] = vi.fn().mockReturnValue(true);
+    component.audioFeatures.set({
+      rms: 0.4,
+      bass: 0.0039,
+      mid: 0.04,
+      treble: 0.05,
+      onset: 0.2662,
+    });
+    component['updateObjectOptions'](100);
+    const troughScale = component['objectInstances'][0].scale;
+    const troughOpacity = component['objectInstances'][0].opacity;
+
+    component.audioFeatures.set({
+      rms: 0.8,
+      bass: 0.0233,
+      mid: 0.07,
+      treble: 0.1,
+      onset: 0.8426,
+    });
+    component['updateObjectOptions'](133);
+
+    expect(component['objectInstances'][0].scale).toBeGreaterThan(troughScale * 2);
+    expect(component['objectInstances'][0].opacity).toBeGreaterThan(troughOpacity * 2);
+  });
 });

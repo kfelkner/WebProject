@@ -27,5 +27,16 @@ int main() {
   if (!(bassFeatures.bass > bassFeatures.treble && bassFeatures.rms > 0.0f)) {
     throw std::runtime_error("bass signal did not activate bass features");
   }
+  if (!(bassFeatures.onset > 0.0f && bassFeatures.onset < 1.0f)) {
+    throw std::runtime_error("onset did not produce a dynamic attack value");
+  }
+  for (std::size_t index = 0; index < analyzer.inputSize(); ++index) {
+    analyzer.inputBuffer()[index] = std::sin(
+        2.0 * 3.141592653589793 * 100.0 * index / 48000.0);
+  }
+  const auto steadyFeatures = analyzer.process(analyzer.inputSize());
+  if (!(steadyFeatures.onset < bassFeatures.onset)) {
+    throw std::runtime_error("onset did not decay during a steady tone");
+  }
   return 0;
 }

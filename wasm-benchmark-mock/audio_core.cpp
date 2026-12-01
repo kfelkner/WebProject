@@ -10,9 +10,16 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kAttack = 0.45f;
 constexpr float kRelease = 0.12f;
+constexpr float kOnsetAttack = 0.65f;
+constexpr float kOnsetRelease = 0.45f;
 
 float smooth(float current, float target) {
   const float factor = target > current ? kAttack : kRelease;
+  return current + (target - current) * factor;
+}
+
+float smoothOnset(float current, float target) {
+  const float factor = target > current ? kOnsetAttack : kOnsetRelease;
   return current + (target - current) * factor;
 }
 }  // namespace
@@ -21,8 +28,7 @@ AudioAnalyzer::AudioAnalyzer(int sampleRate, int fftSize)
     : sampleRate_(sampleRate), fftSize_(fftSize),
       window_(static_cast<std::size_t>(fftSize)),
       real_(static_cast<std::size_t>(fftSize)),
-      imaginary_(static_cast<std::size_t>(fftSize)),
-      previousMagnitude_(static_cast<std::size_t>(fftSize / 2)) {
+      imaginary_(static_cast<std::size_t>(fftSize)) {
   if (sampleRate <= 0 || fftSize < 2 || (fftSize & (fftSize - 1)) != 0) {
     throw std::invalid_argument("Audio analyzer requires a positive rate and power-of-two FFT size");
   }
@@ -87,14 +93,11 @@ AudioFeatures AudioAnalyzer::process(std::size_t sampleCount) {
   float bassEnergy = 0.0f;
   float midEnergy = 0.0f;
   float trebleEnergy = 0.0f;
-  float flux = 0.0f;
   for (int bin = 1; bin < halfSize; ++bin) {
     const float frequency = static_cast<float>(bin * sampleRate_) / fftSize_;
     const float magnitude = std::sqrt(
         real_[bin] * real_[bin] + imaginary_[bin] * imaginary_[bin]);
     const float normalized = magnitude / fftSize_;
-    flux += std::max(0.0f, normalized - previousMagnitude_[bin]);
-    previousMagnitude_[bin] = normalized;
     if (frequency >= 60.0f && frequency < 250.0f) {
       bassEnergy += normalized;
     } else if (frequency < 2000.0f) {
@@ -105,18 +108,24 @@ AudioFeatures AudioAnalyzer::process(std::size_t sampleCount) {
   }
 
   const float scale = 64.0f / halfSize;
-  features_.rms = smooth(features_.rms, std::min(1.0f, std::sqrt(sumSquares / sampleCount) * 2.0f));
+  const float rawRms = std::sqrt(sumSquares / sampleCount);
+  const float normalizedRms = std::min(1.0f, rawRms * 2.0f);
+  const float rmsRise = std::max(0.0f, rawRms - previousRms_);
+  previousRms_ = rawRms;
+  features_.rms = smooth(features_.rms, normalizedRms);
   features_.bass = smooth(features_.bass, std::min(1.0f, bassEnergy * scale));
   features_.mid = smooth(features_.mid, std::min(1.0f, midEnergy * scale));
   features_.treble = smooth(features_.treble, std::min(1.0f, trebleEnergy * scale));
-  features_.onset = smooth(features_.onset, std::min(1.0f, flux * 20.0f));
+  features_.onset = smoothOnset(
+      features_.onset,
+      std::min(1.0f, rmsRise * 16.0f));
   return features_;
 }
 
 void AudioAnalyzer::reset() {
   std::fill(real_.begin(), real_.end(), 0.0f);
   std::fill(imaginary_.begin(), imaginary_.end(), 0.0f);
-  std::fill(previousMagnitude_.begin(), previousMagnitude_.end(), 0.0f);
+  previousRms_ = 0.0f;
   features_ = {};
 }
 

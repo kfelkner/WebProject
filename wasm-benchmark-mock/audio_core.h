@@ -29,7 +29,7 @@ class AudioAnalyzer {
   std::vector<float> window_;
   std::vector<float> real_;
   std::vector<float> imaginary_;
-  std::vector<float> previousMagnitude_;
+  float previousRms_ = 0.0f;
   AudioFeatures features_{};
 };
 

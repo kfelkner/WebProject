@@ -133,7 +133,8 @@ export class WebglCameraRendererService {
     rgba: Uint8ClampedArray,
     width: number,
     height: number,
-    object: WebglObjectOptions | null = null,
+    objects: readonly WebglObjectOptions[] = [],
+    objectCount = objects.length,
   ): void {
     const context = this.context;
     const program = this.program;
@@ -171,8 +172,8 @@ export class WebglCameraRendererService {
     context.enableVertexAttribArray(position);
     context.vertexAttribPointer(position, 2, context.FLOAT, false, 0, 0);
     context.drawArrays(context.TRIANGLE_STRIP, 0, 4);
-    if (object) {
-      this.renderObject(object);
+    for (let index = 0; index < objectCount; index += 1) {
+      this.renderObject(objects[index]);
     }
   }
 

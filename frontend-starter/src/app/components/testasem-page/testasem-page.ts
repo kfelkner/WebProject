@@ -17,15 +17,32 @@ import { AudioFeatures, AudioWasmService } from '../../shared/services/audio-was
 import { Track } from '../../shared/models/track.model';
 import { TrackService } from '../../shared/services/track.service';
 
+interface AudioFeatureSample extends AudioFeatures {
+  elapsedMs: number;
+  trackTimeSeconds: number;
+}
+
 @Component({
   templateUrl: './testasem-page.html',
   styleUrl: './testasem-page.css',
 })
 export class TestAsemPageComponent implements OnInit, OnDestroy {
+  private static readonly OBJECT_INSTANCE_COUNT = 3;
+  private static readonly OBJECT_RING_PHASE = (Math.PI * 2) / TestAsemPageComponent.OBJECT_INSTANCE_COUNT;
   private static readonly FACE_DETECTION_FRAME_INTERVAL = 1;
-  private static readonly FACE_MISS_HOLD_DETECTIONS = 30;
+  private static readonly FACE_MISS_HOLD_DETECTIONS = 5;
   private static readonly FACE_MISS_RESET_DETECTIONS = 60;
   private static readonly LANDMARK_FRAME_INTERVAL = 2;
+  private static readonly LANDMARK_FACE_MAX_AGE_FRAMES = 4;
+  private static readonly LANDMARK_ROLL_SMOOTHING_TIME_MS = 50;
+  private static readonly AUDIO_IDLE_SCALE_MULTIPLIER = 0.55;
+  private static readonly AUDIO_POP_SCALE_RANGE = 2.1;
+  private static readonly AUDIO_IDLE_OPACITY = 0.45;
+  private static readonly AUDIO_ONSET_THRESHOLD = 0.2;
+  private static readonly AUDIO_ONSET_RANGE = 0.65;
+  private static readonly AUDIO_BASS_PULSE_GAIN = 24;
+  private static readonly AUDIO_PULSE_CURVE = 1.35;
+  private static readonly AUDIO_CAPTURE_DURATION_MS = 10_000;
   private readonly wasm = inject(WasmService);
   private readonly webgl = inject(WebglCameraRendererService);
   private readonly faceLandmarker = inject(FaceLandmarkerService);
@@ -51,6 +68,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private cameraFrameBusy = false;
   private cameraFrameNumber = 0;
   private landmarkRoll = 0;
+  private targetLandmarkRoll = 0;
+  private lastLandmarkRollTimestamp: number | null = null;
+  private latestLandmarkFace: WasmFace | null = null;
+  private latestLandmarkFaceFrame = 0;
+  private objectOrbitPhase = 0;
+  private lastObjectOrbitTimestamp: number | null = null;
   private audioContext: AudioContext | null = null;
   private audioAnalyser: AnalyserNode | null = null;
   private audioSource: MediaElementAudioSourceNode | null = null;
@@ -59,11 +82,28 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private audioReady = false;
   private audioInitializing: Promise<void> | null = null;
   private audioElement: HTMLAudioElement | null = null;
+  private audioFeatureCaptureSamples: AudioFeatureSample[] = [];
+  private audioFeatureCaptureStartedAt = 0;
+  private audioFeatureCaptureTimeout: number | null = null;
   readonly audioUrl = signal('');
+  readonly audioFeatureCaptureActive = signal(false);
+  readonly audioFeatureCaptureStatus = signal('');
   private trackLoadRequest = 0;
   private objectImage: HTMLImageElement | null = null;
   private readonly grayscaleFrame = new Uint8Array(640 * 480);
   private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
+  private readonly objectInstances: WebglObjectOptions[] = Array.from(
+    { length: TestAsemPageComponent.OBJECT_INSTANCE_COUNT },
+    () => ({
+      x: 0.5,
+      y: 0.5,
+      scale: 0.1,
+      rotation: 0,
+      opacity: 1,
+      depthStrength: 0,
+      audioIntensity: 0,
+    }),
+  );
   readonly status = signal('Loading');
   readonly error = signal('');
   readonly faces = signal<WasmFace[]>([]);
@@ -79,6 +119,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly objectRotation = signal(0);
   readonly objectOpacity = signal(1);
   readonly objectDepthStrength = signal(0);
+  readonly multipleObjectsEnabled = signal(false);
   readonly selectedObjectFile = signal('');
   readonly tracks = signal<Track[]>([]);
   readonly selectedTrackId = signal('');
@@ -121,6 +162,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.trackLoadRequest += 1;
     this.audioElement?.pause();
     this.audioElement = null;
+    this.cancelAudioFeatureCapture();
     this.stopCamera();
     this.stopAudioAnalysisLoop();
     this.wasm.shutdown();
@@ -238,6 +280,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.faces.set([]);
     this.resetFaceTracking();
     this.landmarkRoll = 0;
+    this.targetLandmarkRoll = 0;
+    this.lastLandmarkRollTimestamp = null;
+    this.latestLandmarkFace = null;
+    this.latestLandmarkFaceFrame = 0;
     this.webgl.dispose();
   }
 
@@ -247,6 +293,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   toggleObject(): void {
     this.objectVisible.update((visible) => !visible);
+  }
+
+  toggleMultipleObjects(): void {
+    this.multipleObjectsEnabled.update((enabled) => !enabled);
   }
 
   toggleFaceTracking(): void {
@@ -277,6 +327,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     } else {
       this.landmarkTrackingEnabled.set(false);
       this.landmarkRoll = 0;
+      this.targetLandmarkRoll = 0;
+      this.lastLandmarkRollTimestamp = null;
+      this.latestLandmarkFace = null;
+      this.latestLandmarkFaceFrame = 0;
     }
   }
 
@@ -415,6 +469,36 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.audioStatus.set('Track paused');
   }
 
+  handleAudioStopped(audio: HTMLAudioElement): void {
+    if (this.audioFeatureCaptureActive()) {
+      this.finishAudioFeatureCapture();
+    }
+    this.stopAudioAnalysis();
+    if (audio.ended) {
+      this.audioStatus.set('Track ended');
+    }
+  }
+
+  toggleAudioFeatureCapture(): void {
+    if (this.audioFeatureCaptureActive()) {
+      this.finishAudioFeatureCapture();
+      return;
+    }
+    if (!this.isAudioPlaybackActive()) {
+      this.audioFeatureCaptureStatus.set('Start or resume a track before capturing its audio data.');
+      return;
+    }
+
+    this.audioFeatureCaptureSamples = [];
+    this.audioFeatureCaptureStartedAt = performance.now();
+    this.audioFeatureCaptureActive.set(true);
+    this.audioFeatureCaptureStatus.set('Capturing up to 10 seconds of audio feature data...');
+    this.audioFeatureCaptureTimeout = window.setTimeout(
+      () => this.finishAudioFeatureCapture(),
+      TestAsemPageComponent.AUDIO_CAPTURE_DURATION_MS,
+    );
+  }
+
   private loadTracks(): void {
     this.trackService.list(1, 50).subscribe({
       next: (response) => {
@@ -503,7 +587,6 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.cameraFrameNumber += 1;
         context.drawImage(video, 0, 0, 640, 480);
         const rgba = context.getImageData(0, 0, 640, 480).data;
-        let landmarkFace: WasmFace | null = null;
         if (
           this.landmarkTrackingEnabled()
           && this.cameraFrameNumber % TestAsemPageComponent.LANDMARK_FRAME_INTERVAL === 0
@@ -511,48 +594,60 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
           try {
             const pose = this.faceLandmarker.detect(video, timestamp);
             if (pose) {
-              this.landmarkRoll += (pose.roll - this.landmarkRoll) * 0.35;
-              landmarkFace = {
+              this.targetLandmarkRoll = pose.roll;
+              this.latestLandmarkFace = {
                 centerX: pose.centerX * 640,
                 centerY: pose.centerY * 480,
                 size: Math.max(pose.width * 640, pose.height * 480),
                 confidence: 1,
               };
+              this.latestLandmarkFaceFrame = this.cameraFrameNumber;
             }
           } catch (error) {
             console.error('[TestAsemPage] Landmark detection failed; disabling landmark rotation', error);
             this.landmarkTrackingEnabled.set(false);
             this.landmarkRoll = 0;
+            this.targetLandmarkRoll = 0;
+            this.lastLandmarkRollTimestamp = null;
+            this.latestLandmarkFace = null;
+            this.latestLandmarkFaceFrame = 0;
             this.error.set('Landmark tracking failed. Face-box tracking remains available.');
           }
         }
+        if (this.landmarkTrackingEnabled()) {
+          this.updateLandmarkRoll(timestamp);
+        }
         let validFaces = this.faces();
         if (this.cameraFrameNumber % TestAsemPageComponent.FACE_DETECTION_FRAME_INTERVAL === 0) {
-          for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
-            this.grayscaleFrame[pixel] = Math.round(
-              rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
+          const landmarkFace = this.getRecentLandmarkFace();
+          let candidates: WasmFace[];
+          if (landmarkFace) {
+            candidates = [landmarkFace];
+          } else {
+            for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
+              this.grayscaleFrame[pixel] = Math.round(
+                rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
+              );
+            }
+            candidates = this.filterFaceCandidates(
+              this.wasm.processFrame(this.grayscaleFrame).faces,
             );
           }
-          const result = this.wasm.processFrame(this.grayscaleFrame);
-          const candidates = this.filterFaceCandidates(result.faces);
-          if (this.faceTrackingEnabled() && candidates.length === 0 && landmarkFace) {
-            candidates.push(landmarkFace);
-          }
-          validFaces = this.updateFaceTracking(candidates);
+          validFaces = this.updateFaceTracking(candidates, landmarkFace !== null);
           this.faces.set(validFaces);
         }
         const displayFrame = this.prepareDisplayFrame(rgba, validFaces);
-        const object = this.objectOptions(timestamp);
+        const objectCount = this.updateObjectOptions(timestamp);
         if (this.renderingMode() === 'webgl') {
           try {
-            this.webgl.render(displayFrame, 640, 480, object);
+            this.webgl.render(displayFrame, 640, 480, this.objectInstances, objectCount);
           } catch (error) {
             console.warn('[TestAsemPage] WebGL rendering failed, using 2D canvas fallback', error);
             this.renderingMode.set('canvas');
-            this.renderFrame(displayFrame, object);
+            this.renderFrame(displayFrame, this.objectInstances, objectCount);
           }
         } else {
-          this.renderFrame(displayFrame, object);
+          this.renderFrame(displayFrame, this.objectInstances, objectCount);
         }
       } catch (error) {
         console.error('[TestAsemPage] Camera frame processing failed', error);
@@ -571,7 +666,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   private renderFrame(
     rgba: Uint8ClampedArray,
-    object: WebglObjectOptions | null = null,
+    objects: readonly WebglObjectOptions[],
+    objectCount: number,
   ): void {
     const canvas = this.cameraFallback?.nativeElement;
     if (!canvas) {
@@ -593,7 +689,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       image.data[source + 3] = rgba[source + 3];
     }
     context.putImageData(image, 0, 0);
-    if (object) {
+    for (let index = 0; index < objectCount; index += 1) {
+      const object = objects[index];
       const objectImage = this.objectImage;
       context.save();
       const depthOffset = object.depthStrength * 20;
@@ -643,51 +740,164 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     });
   }
 
-  private objectOptions(timestamp: number): WebglObjectOptions | null {
+  private updateObjectOptions(timestamp: number): number {
+    const orbitPhase = this.updateObjectOrbitPhase(
+      timestamp,
+      this.multipleObjectsEnabled() && this.isAudioPlaybackActive(),
+    );
     if (!this.objectVisible() ||
         (this.faceTrackingEnabled() && !this.trackedFaceVisible)) {
-      return null;
+      return 0;
     }
     const baseX = this.faceTrackingEnabled() ? this.smoothedFaceX : this.objectX();
     const baseY = this.faceTrackingEnabled() ? this.smoothedFaceY : this.objectY();
     const baseScale = this.faceTrackingEnabled() ? this.smoothedFaceScale : this.objectScale();
-    const features = this.isAudioPlaybackActive()
+    const audioPlaybackActive = this.isAudioPlaybackActive();
+    const features = audioPlaybackActive
       ? this.audioFeatures()
       : null;
     const bass = features?.bass ?? 0;
     const mid = features?.mid ?? 0;
     const treble = features?.treble ?? 0;
     const onset = features?.onset ?? 0;
+    const audioPulse = features
+      ? Math.pow(
+          Math.max(
+            Math.min(
+              1,
+              Math.max(
+                0,
+                (onset - TestAsemPageComponent.AUDIO_ONSET_THRESHOLD)
+                  / TestAsemPageComponent.AUDIO_ONSET_RANGE,
+              ),
+            ),
+            Math.min(1, bass * TestAsemPageComponent.AUDIO_BASS_PULSE_GAIN),
+          ),
+          TestAsemPageComponent.AUDIO_PULSE_CURVE,
+        )
+      : 0;
     const horizontalSway = features
       ? Math.sin(timestamp * 0.004) * Math.min(0.06, mid * 0.35)
       : 0;
     const verticalFloat = features
       ? Math.sin(timestamp * 0.007) * Math.min(0.05, treble * 0.2)
       : 0;
-    const x = Math.min(0.96, Math.max(0.04, baseX + horizontalSway));
-    const y = Math.min(0.96, Math.max(0.04, baseY + verticalFloat - onset * 0.04));
-    const scalePulse = Math.min(0.5, bass * 1.5 + onset * 0.5);
-    const scale = baseScale * (1 + scalePulse);
+    const x = baseX + horizontalSway;
+    const y = baseY + verticalFloat - audioPulse * 0.1;
+    const scaleMultiplier = audioPlaybackActive
+      ? TestAsemPageComponent.AUDIO_IDLE_SCALE_MULTIPLIER
+        + audioPulse * TestAsemPageComponent.AUDIO_POP_SCALE_RANGE
+      : 1;
+    const scale = baseScale * scaleMultiplier;
     const depthStrength = Math.min(
       1,
       this.objectDepthStrength() + treble * 1.5 + onset * 0.5,
     );
-    return {
-      x,
-      y,
-      scale,
-      rotation: this.landmarkTrackingEnabled() ? this.landmarkRoll : this.objectRotation(),
-      opacity: this.objectOpacity(),
-      depthStrength,
-      audioIntensity: Math.min(
-        1,
-        bass * 0.5 + (features?.mid ?? 0) * 0.25
-          + (features?.treble ?? 0) * 0.25 + onset * 0.5,
-      ),
-    };
+    const rotation = this.landmarkTrackingEnabled() ? this.landmarkRoll : this.objectRotation();
+    const opacity = this.objectOpacity() * (
+      audioPlaybackActive
+        ? TestAsemPageComponent.AUDIO_IDLE_OPACITY
+          + audioPulse * (1 - TestAsemPageComponent.AUDIO_IDLE_OPACITY)
+        : 1
+    );
+    const audioIntensity = Math.min(
+      1,
+      Math.max(bass * 0.5 + mid * 0.25 + treble * 0.25 + onset * 0.5, audioPulse),
+    );
+
+    if (!this.multipleObjectsEnabled()) {
+      this.setObjectInstance(this.objectInstances[0], x, y, scale, rotation, opacity,
+        depthStrength, audioIntensity);
+      return 1;
+    }
+
+    const orbitRadiusX = baseScale * 0.8;
+    const orbitRadiusY = orbitRadiusX * (640 / 480);
+    for (let index = 0; index < TestAsemPageComponent.OBJECT_INSTANCE_COUNT; index += 1) {
+      const angle = orbitPhase + index * TestAsemPageComponent.OBJECT_RING_PHASE;
+      const instanceX = x + Math.cos(angle) * orbitRadiusX;
+      const instanceY = y + Math.sin(angle) * orbitRadiusY;
+      this.setObjectInstance(
+        this.objectInstances[index],
+        instanceX,
+        instanceY,
+        scale * 0.42,
+        rotation,
+        opacity,
+        depthStrength,
+        audioIntensity,
+      );
+    }
+    return TestAsemPageComponent.OBJECT_INSTANCE_COUNT;
   }
 
-  private updateFaceTracking(faces: WasmFace[]): WasmFace[] {
+  private updateObjectOrbitPhase(timestamp: number, playbackActive: boolean): number {
+    if (!playbackActive) {
+      this.lastObjectOrbitTimestamp = null;
+      return this.objectOrbitPhase;
+    }
+
+    const previousTimestamp = this.lastObjectOrbitTimestamp;
+    if (previousTimestamp !== null && timestamp > previousTimestamp) {
+      this.objectOrbitPhase = (
+        this.objectOrbitPhase + (timestamp - previousTimestamp) * 0.0015
+      ) % (Math.PI * 2);
+    }
+    this.lastObjectOrbitTimestamp = timestamp;
+    return this.objectOrbitPhase;
+  }
+
+  private setObjectInstance(
+    object: WebglObjectOptions,
+    x: number,
+    y: number,
+    scale: number,
+    rotation: number,
+    opacity: number,
+    depthStrength: number,
+    audioIntensity: number,
+  ): void {
+    object.x = x;
+    object.y = y;
+    object.scale = scale;
+    object.rotation = rotation;
+    object.opacity = opacity;
+    object.depthStrength = depthStrength;
+    object.audioIntensity = audioIntensity;
+  }
+
+  private updateLandmarkRoll(timestamp: number): void {
+    const previousTimestamp = this.lastLandmarkRollTimestamp;
+    if (previousTimestamp === null || timestamp <= previousTimestamp) {
+      this.landmarkRoll = this.targetLandmarkRoll;
+    } else {
+      const elapsed = timestamp - previousTimestamp;
+      const smoothing = 1 - Math.exp(
+        -elapsed / TestAsemPageComponent.LANDMARK_ROLL_SMOOTHING_TIME_MS,
+      );
+      const difference = Math.atan2(
+        Math.sin(this.targetLandmarkRoll - this.landmarkRoll),
+        Math.cos(this.targetLandmarkRoll - this.landmarkRoll),
+      );
+      this.landmarkRoll += difference * smoothing;
+    }
+    this.lastLandmarkRollTimestamp = timestamp;
+  }
+
+  private getRecentLandmarkFace(): WasmFace | null {
+    if (
+      !this.faceTrackingEnabled()
+      || !this.landmarkTrackingEnabled()
+      || !this.latestLandmarkFace
+      || this.cameraFrameNumber - this.latestLandmarkFaceFrame
+        > TestAsemPageComponent.LANDMARK_FACE_MAX_AGE_FRAMES
+    ) {
+      return null;
+    }
+    return this.latestLandmarkFace;
+  }
+
+  private updateFaceTracking(faces: WasmFace[], landmarkAnchor = false): WasmFace[] {
     if (!this.faceTrackingEnabled()) {
       return faces;
     }
@@ -725,12 +935,25 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const targetX = Math.min(1, Math.max(0, face.centerX / 640));
     const targetY = Math.min(1, Math.max(0, face.centerY / 480));
     const targetScale = Math.min(0.8, Math.max(0.08, (face.size / 640) * 1.25));
-    this.smoothedFaceX = this.smoothFaceValue(this.smoothedFaceX, targetX, 0.015);
-    this.smoothedFaceY = this.smoothFaceValue(this.smoothedFaceY, targetY, 0.018);
+    const smoothing = landmarkAnchor ? 0.2 : 0.08;
+    const positionDeadZone = landmarkAnchor ? 0.005 : 0.015;
+    this.smoothedFaceX = this.smoothFaceValue(
+      this.smoothedFaceX,
+      targetX,
+      positionDeadZone,
+      smoothing,
+    );
+    this.smoothedFaceY = this.smoothFaceValue(
+      this.smoothedFaceY,
+      targetY,
+      landmarkAnchor ? 0.006 : 0.018,
+      smoothing,
+    );
     this.smoothedFaceScale = this.smoothFaceValue(
       this.smoothedFaceScale,
       targetScale,
-      0.03,
+      landmarkAnchor ? 0.01 : 0.03,
+      smoothing,
     );
     this.missedFaceFrames = 0;
     this.trackedFaceVisible = this.trackingConfirmed;
@@ -752,11 +975,16 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.smoothedFaceScale = this.objectScale();
   }
 
-  private smoothFaceValue(current: number, target: number, deadZone: number): number {
+  private smoothFaceValue(
+    current: number,
+    target: number,
+    deadZone: number,
+    smoothing = 0.08,
+  ): number {
     if (Math.abs(target - current) <= deadZone) {
       return current;
     }
-    return current + (target - current) * 0.08;
+    return current + (target - current) * smoothing;
   }
 
   private filterFaceCandidates(faces: WasmFace[]): WasmFace[] {
@@ -836,8 +1064,15 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.audioAnalyser.getFloatTimeDomainData(this.audioSamples);
     try {
       const features = this.audioWasm.process(this.audioSamples);
+      this.recordAudioFeatureSample(features);
       if (features.rms < 0.01) {
-        this.audioFeatures.set(null);
+        this.audioFeatures.set({
+          ...features,
+          bass: 0,
+          mid: 0,
+          treble: 0,
+          onset: 0,
+        });
         return;
       }
       this.audioFeatures.set(features);
@@ -847,6 +1082,71 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       this.audioReady = false;
       this.audioStatus.set('Audio analysis unavailable');
     }
+  }
+
+  private recordAudioFeatureSample(features: AudioFeatures): void {
+    if (!this.audioFeatureCaptureActive()) {
+      return;
+    }
+    this.audioFeatureCaptureSamples.push({
+      elapsedMs: Math.round(performance.now() - this.audioFeatureCaptureStartedAt),
+      trackTimeSeconds: this.audioElement?.currentTime ?? 0,
+      ...features,
+    });
+  }
+
+  private finishAudioFeatureCapture(): void {
+    if (!this.audioFeatureCaptureActive()) {
+      return;
+    }
+    if (this.audioFeatureCaptureTimeout !== null) {
+      window.clearTimeout(this.audioFeatureCaptureTimeout);
+      this.audioFeatureCaptureTimeout = null;
+    }
+    this.audioFeatureCaptureActive.set(false);
+    if (this.audioFeatureCaptureSamples.length === 0) {
+      this.audioFeatureCaptureStatus.set('No audio feature samples were captured.');
+      return;
+    }
+
+    const csv = this.buildAudioFeatureCsv(this.audioFeatureCaptureSamples);
+    const sampleCount = this.audioFeatureCaptureSamples.length;
+    this.audioFeatureCaptureSamples = [];
+    try {
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const download = document.createElement('a');
+      download.href = url;
+      download.download = `audio-features-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
+      download.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      this.audioFeatureCaptureStatus.set(`Downloaded ${sampleCount} samples as CSV.`);
+    } catch (error) {
+      console.error('[TestAsemPage] Audio feature capture download failed', error);
+      this.audioFeatureCaptureStatus.set('Could not download the audio feature capture.');
+    }
+  }
+
+  private buildAudioFeatureCsv(samples: AudioFeatureSample[]): string {
+    const header = 'elapsed_ms,track_time_s,rms,bass,mid,treble,onset';
+    const rows = samples.map((sample) => [
+      sample.elapsedMs,
+      sample.trackTimeSeconds.toFixed(3),
+      sample.rms.toFixed(6),
+      sample.bass.toFixed(6),
+      sample.mid.toFixed(6),
+      sample.treble.toFixed(6),
+      sample.onset.toFixed(6),
+    ].join(','));
+    return [header, ...rows].join('\n');
+  }
+
+  private cancelAudioFeatureCapture(): void {
+    if (this.audioFeatureCaptureTimeout !== null) {
+      window.clearTimeout(this.audioFeatureCaptureTimeout);
+      this.audioFeatureCaptureTimeout = null;
+    }
+    this.audioFeatureCaptureActive.set(false);
+    this.audioFeatureCaptureSamples = [];
   }
 
   private startAudioAnalysisLoop(): void {
