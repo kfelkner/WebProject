@@ -180,7 +180,9 @@ Deliverables:
 - Angular/frontend tests where applicable;
 - browser smoke test;
 - cross-browser check;
-- deployment checklist;
+- production deployment plan for the Angular frontend, API, database, and persistent media storage;
+- authenticated per-user track and cover-image ownership, upload limits, retention, and deletion;
+- deployment checklist covering HTTPS, CORS, environment secrets, backups, and monitoring;
 - performance table;
 - limitations and future work;
 - oral-presentation explanation of the memory pipeline.
@@ -189,6 +191,8 @@ Acceptance criteria:
 
 - build and test commands are reproducible;
 - camera permissions, module loading, model loading, and cleanup are verified;
+- user uploads remain available after service restarts and are accessible only to their owners;
+- production secrets are configured outside the repository and public endpoints use HTTPS;
 - no sensitive information is logged;
 - the report distinguishes zero-copy GPU rendering from the single-copy CPU fallback.
 

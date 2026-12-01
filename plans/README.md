@@ -24,5 +24,6 @@ The plans are intentionally code-free. Implementation should proceed task by tas
 6. Connect face detection to a visible filter.
 7. Profile and optimize only measured bottlenecks.
 8. Validate browser behavior and document results.
+9. Plan and verify production publishing with persistent, private user media uploads.
 
 The first implementation target is a single-threaded, 30 FPS-capable MVP. GPU rendering, SIMD, and threading are optimization stages rather than prerequisites.

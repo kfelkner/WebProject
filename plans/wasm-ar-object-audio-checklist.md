@@ -347,6 +347,32 @@ Document:
 
 Commit milestone: `document AR upgrade validation`.
 
+## Step 13: Publish with persistent user uploads
+
+**Goal:** Deploy the site so users can securely upload and play their own tracks.
+
+Implementation:
+
+- choose frontend, API, database, and media-storage hosting that fits the project's budget and school constraints;
+- replace reliance on local or ephemeral API disk for production audio and cover files with persistent storage;
+- keep uploaded media private and enforce authenticated ownership for listing, playback, covers, and deletion;
+- set and document per-file size, duration, and per-user storage limits;
+- define cleanup for failed uploads, deletion, retention, and backups;
+- configure production secrets, HTTPS, CORS, health checks, and error monitoring;
+- verify that the published Angular app loads the camera, Wasm, model, and API assets from production paths;
+- document users' responsibility for having rights to the music they upload.
+
+Validation:
+
+- a production-like deployment supports registration, sign-in, and upload of audio with cover art;
+- uploads remain available after an API restart or redeployment;
+- a second account cannot list, play, retrieve covers for, or delete another user's tracks;
+- deleting a track removes its metadata and stored media;
+- configured limits and upload failures produce clear user-facing feedback;
+- HTTPS, backups, health checks, and secret configuration are verified before public release.
+
+Commit milestone: `deploy persistent private user uploads`.
+
 ## Recommended execution rule
 
 Do not implement the next step until the current step's validation passes and its milestone is committed. If a step becomes too expensive, use the fallback stated in the main upgrade plan rather than adding unrelated complexity.
