@@ -23,6 +23,12 @@ interface AudioFeatureSample extends AudioFeatures {
   trackTimeSeconds: number;
 }
 
+interface AudioMotion {
+  pulse: number;
+  horizontalSway: number;
+  verticalFloat: number;
+}
+
 @Component({
   templateUrl: './testasem-page.html',
   styleUrl: './testasem-page.css',
@@ -133,6 +139,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   );
   readonly trackCoverUrl = signal('');
   readonly audioFeatures = signal<AudioFeatures | null>(null);
+  readonly laserMotion = computed(() => this.audioMotion(this.audioFeatures(), performance.now()));
+  readonly laserIntensity = computed(() => this.laserMotion().pulse);
+  readonly laserOpacity = computed(() => 0.55 + this.laserIntensity() * 0.25);
+  readonly laserBeamOpacity = computed(() => 0.22 + this.laserIntensity() * 0.28);
+  readonly laserCoreOpacity = computed(() => 0.1 + this.laserIntensity() * 0.18);
+  readonly lasersEnabled = signal(true);
   readonly audioStatus = signal('');
   readonly audioReactiveEnabled = signal(true);
   readonly faceTrackingEnabled = signal(false);
@@ -376,6 +388,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       this.audioWasm.reset();
       this.audioFeatures.set(null);
     }
+  }
+
+  toggleLasers(): void {
+    this.lasersEnabled.update((enabled) => !enabled);
   }
 
   async processImage(event: Event): Promise<void> {
@@ -784,6 +800,49 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     });
   }
 
+  private audioPulse(features: AudioFeatures | null): number {
+    if (!features) {
+      return 0;
+    }
+
+    const beatPulse = Math.pow(
+      Math.max(
+        Math.min(
+          1,
+          Math.max(
+            0,
+            (features.onset - TestAsemPageComponent.AUDIO_ONSET_THRESHOLD)
+              / TestAsemPageComponent.AUDIO_ONSET_RANGE,
+          ),
+        ),
+        Math.min(1, features.bass * TestAsemPageComponent.AUDIO_BASS_PULSE_GAIN),
+      ),
+      TestAsemPageComponent.AUDIO_PULSE_CURVE,
+    );
+    const treblePulse = Math.min(
+      1,
+      Math.max(
+        0,
+        (features.treble - TestAsemPageComponent.AUDIO_TREBLE_PULSE_THRESHOLD)
+          / TestAsemPageComponent.AUDIO_TREBLE_PULSE_RANGE,
+      ),
+    ) * TestAsemPageComponent.AUDIO_TREBLE_PULSE_GAIN;
+
+    return Math.max(beatPulse, treblePulse);
+  }
+
+  private audioMotion(features: AudioFeatures | null, timestamp: number): AudioMotion {
+    return {
+      pulse: this.audioPulse(features),
+      horizontalSway: features
+        ? Math.sin(timestamp * 0.004) * Math.min(0.06, features.mid * 0.35)
+        : 0,
+      verticalFloat: features
+        ? Math.sin(timestamp * 0.007) * Math.min(0.05, features.treble * 0.2)
+        : 0,
+    };
+  }
+
   private updateObjectOptions(timestamp: number): number {
     const orbitPhase = this.updateObjectOrbitPhase(
       timestamp,
@@ -804,39 +863,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const mid = features?.mid ?? 0;
     const treble = features?.treble ?? 0;
     const onset = features?.onset ?? 0;
-    const beatPulse = features
-      ? Math.pow(
-          Math.max(
-            Math.min(
-              1,
-              Math.max(
-                0,
-                (onset - TestAsemPageComponent.AUDIO_ONSET_THRESHOLD)
-                  / TestAsemPageComponent.AUDIO_ONSET_RANGE,
-              ),
-            ),
-            Math.min(1, bass * TestAsemPageComponent.AUDIO_BASS_PULSE_GAIN),
-          ),
-          TestAsemPageComponent.AUDIO_PULSE_CURVE,
-        )
-      : 0;
-    const treblePulse = features
-      ? Math.min(
-          1,
-          Math.max(
-            0,
-            (treble - TestAsemPageComponent.AUDIO_TREBLE_PULSE_THRESHOLD)
-              / TestAsemPageComponent.AUDIO_TREBLE_PULSE_RANGE,
-          ),
-        ) * TestAsemPageComponent.AUDIO_TREBLE_PULSE_GAIN
-      : 0;
-    const audioPulse = Math.max(beatPulse, treblePulse);
-    const horizontalSway = features
-      ? Math.sin(timestamp * 0.004) * Math.min(0.06, mid * 0.35)
-      : 0;
-    const verticalFloat = features
-      ? Math.sin(timestamp * 0.007) * Math.min(0.05, treble * 0.2)
-      : 0;
+    const motion = this.audioMotion(features, timestamp);
+    const audioPulse = motion.pulse;
+    const horizontalSway = motion.horizontalSway;
+    const verticalFloat = motion.verticalFloat;
     const x = baseX + horizontalSway;
     const y = baseY + verticalFloat - audioPulse * 0.1;
     const scaleMultiplier = audioPlaybackActive

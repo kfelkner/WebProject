@@ -407,4 +407,71 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(component['objectInstances'][0].scale).toBeGreaterThan(steadyScale * 1.5);
     expect(component['objectInstances'][0].scale).toBeLessThan(component.objectScale() * 2.5);
   });
+
+  it('pulses the laser overlay using the same beat intensity as the filter objects', () => {
+    const component = fixture.componentInstance;
+    component.audioFeatures.set({
+      rms: 0.4,
+      bass: 0,
+      mid: 0,
+      treble: 0.05,
+      onset: 0.1,
+    });
+    const quietIntensity = component.laserIntensity();
+    const quietBeamOpacity = component.laserBeamOpacity();
+
+    component.audioFeatures.set({
+      rms: 0.8,
+      bass: 0.02,
+      mid: 0.05,
+      treble: 0.1,
+      onset: 0.95,
+    });
+
+    expect(component.laserIntensity()).toBeGreaterThan(quietIntensity);
+    expect(component.laserBeamOpacity()).toBeGreaterThan(quietBeamOpacity);
+    expect(component.laserBeamOpacity()).toBeCloseTo(0.5);
+    expect(component.laserOpacity()).toBeCloseTo(0.8);
+  });
+
+  it('uses the shared object motion values for laser movement and width', () => {
+    const component = fixture.componentInstance;
+    component.audioFeatures.set({
+      rms: 0.8,
+      bass: 0.02,
+      mid: 0.05,
+      treble: 0.1,
+      onset: 0.95,
+    });
+    fixture.detectChanges();
+
+    const overlay = fixture.nativeElement.querySelector('.laser-overlay') as HTMLDivElement;
+    const motion = component.laserMotion();
+
+    expect(overlay.style.getPropertyValue('--laser-sway-x'))
+      .toBe(`${motion.horizontalSway * 100}%`);
+    expect(overlay.style.getPropertyValue('--laser-rise-y')).toBe('');
+    expect(overlay.style.getPropertyValue('--laser-spread'))
+      .toBe(`${motion.pulse * 8}%`);
+    expect(overlay.style.getPropertyValue('--laser-beam-opacity'))
+      .toBe(`${0.22 + motion.pulse * 0.28}`);
+    expect(overlay.style.getPropertyValue('--laser-core-opacity'))
+      .toBe(`${0.1 + motion.pulse * 0.18}`);
+    expect(fixture.nativeElement.querySelectorAll('.laser-beam')).toHaveLength(4);
+  });
+
+  it('turns the laser overlay off and back on from the sound panel button', () => {
+    const component = fixture.componentInstance;
+    const button = fixture.nativeElement.querySelector('.laser-toggle') as HTMLButtonElement;
+
+    button.click();
+    fixture.detectChanges();
+    expect(component.lasersEnabled()).toBe(false);
+    expect(fixture.nativeElement.querySelector('.laser-overlay')).toBeNull();
+
+    button.click();
+    fixture.detectChanges();
+    expect(component.lasersEnabled()).toBe(true);
+    expect(fixture.nativeElement.querySelector('.laser-overlay')).not.toBeNull();
+  });
 });

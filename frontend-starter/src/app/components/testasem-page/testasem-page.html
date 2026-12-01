@@ -30,7 +30,19 @@
         <video #cameraVideo autoplay muted playsinline></video>
         <canvas id="cameraOutput" #cameraOutput aria-label="Filtered camera output"></canvas>
         <canvas id="cameraFallback" #cameraFallback aria-label="Filtered camera fallback output"></canvas>
-        <div class="laser-overlay" aria-hidden="true"></div>
+        @if (lasersEnabled()) {
+          <div class="laser-overlay" [style.opacity]="laserOpacity()"
+            [style.--laser-sway-x]="laserMotion().horizontalSway * 100 + '%'"
+            [style.--laser-spread]="laserMotion().pulse * 8 + '%'"
+            [style.--laser-beam-opacity]="laserBeamOpacity()"
+            [style.--laser-core-opacity]="laserCoreOpacity()"
+            aria-hidden="true">
+            <span class="laser-beam laser-beam--cyan"></span>
+            <span class="laser-beam laser-beam--cyan-inner"></span>
+            <span class="laser-beam laser-beam--pink"></span>
+            <span class="laser-beam laser-beam--pink-inner"></span>
+          </div>
+        }
         <div class="stage-indicators">
           <span class="live-indicator" [class.live-indicator-active]="cameraRunning()">
             <span></span>{{ cameraRunning() ? 'LIVE' : 'STANDBY' }}
@@ -81,6 +93,11 @@
             }
           </select>
         </label>
+
+        <button class="button button-secondary laser-toggle" type="button"
+          (click)="toggleLasers()" [attr.aria-pressed]="lasersEnabled()">
+          {{ lasersEnabled() ? 'Turn lasers off' : 'Turn lasers on' }}
+        </button>
 
         @if (selectedTrack(); as track) {
           <div class="soundtrack-card">
