@@ -228,13 +228,17 @@ Commit milestone: `add rhythm-reactive shader animation`.
 **Goal:** Combine camera, face, object, shader, audio, and Wasm lifecycle.
 
 Current progress: audio feature processing now has a dedicated 30 Hz timer, independent of the camera detector cadence. Pause, track replacement, disabling audio reactivity, errors, and component destruction stop the timer. Browser checks confirmed playback, camera stop/restart, pause, and route cleanup behavior.
+The page component coordinates the camera scene with one requestAnimationFrame loop. Its frame timestamp is shared by MediaPipe pose inference and audio-driven object animation, keeping those updates aligned; audio PCM analysis remains independently scheduled.
 Pico detection was briefly reduced to every other camera frame, but browser testing showed worse responsiveness during movement. It has been restored to every camera frame, with the original sticky-face hold/reset thresholds. Defer cadence optimization until measured in Step 11; consider motion-adaptive cadence if profiling justifies it.
-During head turns, the sticky face lock now holds through 30 missed detector frames before hiding and resets after 60. Optional landmark rotation samples every other camera frame and falls back to face-box tracking if landmark inference throws.
+During head turns, the sticky face lock now holds through 30 missed detector frames before hiding and resets after 60. Optional landmark rotation samples every other camera frame; when enabled, its face bounds supplement Pico if Pico misses a face, and landmark inference errors fall back to face-box tracking.
+The grayscale detector input buffer is allocated once and reused across camera frames. The small face-output buffer is also allocated once for the Wasm service lifetime, and the unused full-frame grayscale copy back from Wasm has been removed.
 Camera startup is also single-flight: repeated start requests are ignored, and a pending permission/play request is invalidated and its stream stopped if camera stop or route destruction occurs before startup completes.
 Browser validation: cancelling during Chrome's permission prompt leaves the camera stopped after the prompt completes; Chrome requests a page reload as part of the permission flow.
 Stopping the camera clears stale face/landmark state. An externally ended camera track now stops rendering, releases resources, and reports that the camera stream ended.
 Browser validation: disconnecting or disabling the camera while running stops the camera cleanly and reports the ended stream.
 Route teardown now pauses audio, invalidates pending track downloads, closes the audio context with explicit error reporting, and invalidates in-flight Wasm/landmark initialization so late completions cannot retain resources.
+Current verification: Angular production build passes and the frontend unit suite passes (3 test files, 8 tests), including camera stop cleanup and cancellation of pending camera permission. Browser validation confirmed repeated camera start/stop, face tracking/rendering after restart, and audio analysis continuing across camera restarts without console errors. The page component is the scene coordinator; a separate service is unnecessary for the current single-page scene.
+Browser validation: with face tracking and landmark rotation enabled, the object stayed visible during an ear-to-shoulder pose held for more than two seconds and returned to Pico tracking without a large jump.
 
 Implementation:
 

@@ -62,6 +62,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly audioUrl = signal('');
   private trackLoadRequest = 0;
   private objectImage: HTMLImageElement | null = null;
+  private readonly grayscaleFrame = new Uint8Array(640 * 480);
   private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
   readonly status = signal('Loading');
   readonly error = signal('');
@@ -489,7 +490,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     return grayscale;
   }
 
-  private processCameraFrame(): void {
+  private processCameraFrame(timestamp: number = performance.now()): void {
     const video = this.cameraVideo?.nativeElement;
     const context = this.cameraContext;
     if (!this.cameraRunning() || !video || !context) {
@@ -502,27 +503,21 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.cameraFrameNumber += 1;
         context.drawImage(video, 0, 0, 640, 480);
         const rgba = context.getImageData(0, 0, 640, 480).data;
-        let validFaces = this.faces();
-        if (this.cameraFrameNumber % TestAsemPageComponent.FACE_DETECTION_FRAME_INTERVAL === 0) {
-          const grayscale = new Uint8Array(640 * 480);
-          for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
-            grayscale[pixel] = Math.round(
-              rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
-            );
-          }
-          const result = this.wasm.processFrame(grayscale);
-          const candidates = this.filterFaceCandidates(result.faces);
-          validFaces = this.updateFaceTracking(candidates);
-          this.faces.set(validFaces);
-        }
+        let landmarkFace: WasmFace | null = null;
         if (
           this.landmarkTrackingEnabled()
           && this.cameraFrameNumber % TestAsemPageComponent.LANDMARK_FRAME_INTERVAL === 0
         ) {
           try {
-            const pose = this.faceLandmarker.detect(video, performance.now());
+            const pose = this.faceLandmarker.detect(video, timestamp);
             if (pose) {
               this.landmarkRoll += (pose.roll - this.landmarkRoll) * 0.35;
+              landmarkFace = {
+                centerX: pose.centerX * 640,
+                centerY: pose.centerY * 480,
+                size: Math.max(pose.width * 640, pose.height * 480),
+                confidence: 1,
+              };
             }
           } catch (error) {
             console.error('[TestAsemPage] Landmark detection failed; disabling landmark rotation', error);
@@ -531,17 +526,33 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
             this.error.set('Landmark tracking failed. Face-box tracking remains available.');
           }
         }
+        let validFaces = this.faces();
+        if (this.cameraFrameNumber % TestAsemPageComponent.FACE_DETECTION_FRAME_INTERVAL === 0) {
+          for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
+            this.grayscaleFrame[pixel] = Math.round(
+              rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
+            );
+          }
+          const result = this.wasm.processFrame(this.grayscaleFrame);
+          const candidates = this.filterFaceCandidates(result.faces);
+          if (this.faceTrackingEnabled() && candidates.length === 0 && landmarkFace) {
+            candidates.push(landmarkFace);
+          }
+          validFaces = this.updateFaceTracking(candidates);
+          this.faces.set(validFaces);
+        }
         const displayFrame = this.prepareDisplayFrame(rgba, validFaces);
+        const object = this.objectOptions(timestamp);
         if (this.renderingMode() === 'webgl') {
           try {
-            this.webgl.render(displayFrame, 640, 480, this.objectOptions());
+            this.webgl.render(displayFrame, 640, 480, object);
           } catch (error) {
             console.warn('[TestAsemPage] WebGL rendering failed, using 2D canvas fallback', error);
             this.renderingMode.set('canvas');
-            this.renderFrame(displayFrame, this.objectOptions());
+            this.renderFrame(displayFrame, object);
           }
         } else {
-          this.renderFrame(displayFrame, this.objectOptions());
+          this.renderFrame(displayFrame, object);
         }
       } catch (error) {
         console.error('[TestAsemPage] Camera frame processing failed', error);
@@ -554,7 +565,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       }
     }
 
-    this.cameraFrameRequest = requestAnimationFrame(() => this.processCameraFrame());
+    this.cameraFrameRequest = requestAnimationFrame((frameTimestamp) =>
+      this.processCameraFrame(frameTimestamp));
   }
 
   private renderFrame(
@@ -631,7 +643,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     });
   }
 
-  private objectOptions(): WebglObjectOptions | null {
+  private objectOptions(timestamp: number): WebglObjectOptions | null {
     if (!this.objectVisible() ||
         (this.faceTrackingEnabled() && !this.trackedFaceVisible)) {
       return null;
@@ -646,12 +658,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const mid = features?.mid ?? 0;
     const treble = features?.treble ?? 0;
     const onset = features?.onset ?? 0;
-    const now = performance.now();
     const horizontalSway = features
-      ? Math.sin(now * 0.004) * Math.min(0.06, mid * 0.35)
+      ? Math.sin(timestamp * 0.004) * Math.min(0.06, mid * 0.35)
       : 0;
     const verticalFloat = features
-      ? Math.sin(now * 0.007) * Math.min(0.05, treble * 0.2)
+      ? Math.sin(timestamp * 0.007) * Math.min(0.05, treble * 0.2)
       : 0;
     const x = Math.min(0.96, Math.max(0.04, baseX + horizontalSway));
     const y = Math.min(0.96, Math.max(0.04, baseY + verticalFloat - onset * 0.04));

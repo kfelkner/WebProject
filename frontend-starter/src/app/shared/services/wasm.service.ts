@@ -9,7 +9,6 @@ export interface WasmFace {
 
 export interface WasmFrameResult {
   faces: WasmFace[];
-  grayscaleFrame: Uint8Array;
 }
 
 interface WasmModule {
@@ -35,6 +34,7 @@ type WasmModuleLoader = (url: string) => Promise<WasmModuleFactory>;
 @Injectable({ providedIn: 'root' })
 export class WasmService {
   private module: WasmModule | null = null;
+  private outputPointer = 0;
   private initializationGeneration = 0;
 
   async initialize(width: number, height: number): Promise<void> {
@@ -72,22 +72,42 @@ export class WasmService {
       throw new Error('Could not allocate cascade memory');
     }
 
+    let outputPointer = 0;
+    let initialized = false;
     try {
       module.HEAPU8.set(cascade, cascadePointer);
       if (module._wasm_init(cascadePointer, cascade.byteLength, width, height) !== 0) {
         throw new Error(this.readError(module));
       }
+      initialized = true;
+      outputPointer = module._malloc(16);
+      if (outputPointer === 0) {
+        throw new Error('Could not allocate face output memory');
+      }
+    } catch (error) {
+      if (outputPointer !== 0) {
+        module._free(outputPointer);
+      }
+      if (initialized) {
+        module._wasm_shutdown();
+      }
+      throw error;
     } finally {
       module._free(cascadePointer);
     }
 
     this.module = module;
+    this.outputPointer = outputPointer;
   }
 
   shutdown(): void {
     this.initializationGeneration += 1;
+    if (this.module && this.outputPointer !== 0) {
+      this.module._free(this.outputPointer);
+    }
     this.module?._wasm_shutdown();
     this.module = null;
+    this.outputPointer = 0;
   }
 
   isInitialized(): boolean {
@@ -111,32 +131,24 @@ export class WasmService {
       throw new Error(this.readError(module));
     }
 
-    const outputPointer = module._malloc(16);
-    if (outputPointer === 0) {
-      throw new Error('Could not allocate face output memory');
+    if (this.outputPointer === 0) {
+      throw new Error('Wasm face output buffer is not initialized');
     }
 
-    try {
-      const faces: WasmFace[] = [];
-      const dataView = new DataView(module.HEAPU8.buffer);
-      for (let index = 0; index < module._wasm_face_count(); index += 1) {
-        if (module._wasm_get_face(index, outputPointer) !== 0) {
-          throw new Error(this.readError(module));
-        }
-        faces.push({
-          centerY: dataView.getFloat32(outputPointer, true),
-          centerX: dataView.getFloat32(outputPointer + 4, true),
-          size: dataView.getFloat32(outputPointer + 8, true),
-          confidence: dataView.getFloat32(outputPointer + 12, true),
-        });
+    const faces: WasmFace[] = [];
+    const dataView = new DataView(module.HEAPU8.buffer);
+    for (let index = 0; index < module._wasm_face_count(); index += 1) {
+      if (module._wasm_get_face(index, this.outputPointer) !== 0) {
+        throw new Error(this.readError(module));
       }
-      return {
-        faces,
-        grayscaleFrame: module.HEAPU8.slice(framePointer, framePointer + frameSize),
-      };
-    } finally {
-      module._free(outputPointer);
+      faces.push({
+        centerY: dataView.getFloat32(this.outputPointer, true),
+        centerX: dataView.getFloat32(this.outputPointer + 4, true),
+        size: dataView.getFloat32(this.outputPointer + 8, true),
+        confidence: dataView.getFloat32(this.outputPointer + 12, true),
+      });
     }
+    return { faces };
   }
 
   private readError(module: WasmModule): string {

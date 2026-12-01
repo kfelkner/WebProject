@@ -7,6 +7,10 @@ import {
 
 export interface FaceLandmarkPose {
   roll: number;
+  centerX: number;
+  centerY: number;
+  width: number;
+  height: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -52,7 +56,15 @@ export class FaceLandmarkerService {
       return null;
     }
 
-    return { roll: Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x) };
+    const bounds = this.faceBounds(landmarks);
+    if (!bounds) {
+      return null;
+    }
+
+    return {
+      roll: Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x),
+      ...bounds,
+    };
   }
 
   close(): void {
@@ -60,6 +72,35 @@ export class FaceLandmarkerService {
     this.landmarker?.close();
     this.landmarker = null;
     this.initializing = null;
+  }
+
+  private faceBounds(landmarks: NormalizedLandmark[]): Pick<
+    FaceLandmarkPose,
+    'centerX' | 'centerY' | 'width' | 'height'
+  > | null {
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const landmark of landmarks) {
+      if (!Number.isFinite(landmark.x) || !Number.isFinite(landmark.y)) {
+        continue;
+      }
+      minX = Math.min(minX, landmark.x);
+      minY = Math.min(minY, landmark.y);
+      maxX = Math.max(maxX, landmark.x);
+      maxY = Math.max(maxY, landmark.y);
+    }
+
+    if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) {
+      return null;
+    }
+    return {
+      centerX: (minX + maxX) / 2,
+      centerY: (minY + maxY) / 2,
+      width: maxX - minX,
+      height: maxY - minY,
+    };
   }
 
   private async createLandmarker(generation: number): Promise<void> {
