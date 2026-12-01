@@ -122,6 +122,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly cameraStarting = signal(false);
   readonly cameraRunning = signal(false);
   readonly filterEnabled = signal(false);
+  readonly clubModeEnabled = signal(false);
   readonly renderingMode = signal<'webgl' | 'canvas'>('canvas');
   readonly objectVisible = signal(true);
   readonly objectX = signal(0.5);
@@ -316,6 +317,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   toggleFilter(): void {
     this.filterEnabled.update((enabled) => !enabled);
+  }
+
+  toggleClubMode(): void {
+    this.clubModeEnabled.update((enabled) => !enabled);
   }
 
   toggleObject(): void {

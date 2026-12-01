@@ -26,7 +26,8 @@
         <span class="renderer-tag">{{ renderingMode() }} renderer</span>
       </div>
 
-      <div class="camera-stage camera" [class.camera-fallback]="renderingMode() === 'canvas'">
+      <div class="camera-stage camera" [class.camera-fallback]="renderingMode() === 'canvas'"
+        [class.camera-stage--club-mode]="clubModeEnabled()">
         <video #cameraVideo autoplay muted playsinline></video>
         <canvas id="cameraOutput" #cameraOutput aria-label="Filtered camera output"></canvas>
         <canvas id="cameraFallback" #cameraFallback aria-label="Filtered camera fallback output"></canvas>
@@ -69,7 +70,11 @@
         </button>
         <button class="button button-secondary" type="button" (click)="toggleFilter()"
           [disabled]="!cameraRunning()">
-          {{ filterEnabled() ? 'Disable negative' : 'Enable negative' }}
+          {{ filterEnabled() ? 'Disable face negative' : 'Enable face negative' }}
+        </button>
+        <button class="button button-secondary club-mode-button" type="button"
+          (click)="toggleClubMode()" [attr.aria-pressed]="clubModeEnabled()">
+          {{ clubModeEnabled() ? 'Club mode: On' : 'Club mode: Off' }}
         </button>
       </div>
     </section>

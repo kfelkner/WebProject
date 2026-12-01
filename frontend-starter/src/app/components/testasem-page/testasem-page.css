@@ -173,6 +173,11 @@
   aspect-ratio: 4 / 3;
   background: transparent;
   object-fit: cover;
+  transition: filter 240ms ease;
+}
+
+.camera-stage--club-mode canvas {
+  filter: invert(1) hue-rotate(145deg) saturate(1.55) contrast(1.12) brightness(0.78);
 }
 
 .camera-stage #cameraFallback {
@@ -302,7 +307,7 @@
 
 .action-row {
   display: grid;
-  grid-template-columns: 1.1fr 1fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.6rem;
   margin-top: 0.8rem;
 }
@@ -649,7 +654,7 @@
   }
 
   .action-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .preview-footer {
@@ -659,7 +664,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .button {
+  .button,
+  .camera-stage canvas {
     transition: none;
   }
 }

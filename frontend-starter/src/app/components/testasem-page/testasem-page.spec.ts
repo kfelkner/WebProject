@@ -110,6 +110,26 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(fixture.componentInstance.cameraStarting()).toBe(false);
   });
 
+  it('toggles club mode on the full camera display', () => {
+    const component = fixture.componentInstance;
+    const stage = fixture.nativeElement.querySelector('.camera-stage') as HTMLElement;
+    const button = fixture.nativeElement.querySelector('.club-mode-button') as HTMLButtonElement;
+
+    expect(stage.classList.contains('camera-stage--club-mode')).toBe(false);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+
+    button.click();
+    fixture.detectChanges();
+
+    expect(stage.classList.contains('camera-stage--club-mode')).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+
+    button.click();
+    fixture.detectChanges();
+
+    expect(stage.classList.contains('camera-stage--club-mode')).toBe(false);
+  });
+
   it('smooths landmark roll along the shortest path across the angle boundary', () => {
     const component = fixture.componentInstance;
     component['landmarkRoll'] = 3.1;
