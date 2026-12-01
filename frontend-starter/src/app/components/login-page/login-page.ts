@@ -34,12 +34,12 @@ export class LoginPageComponent {
     const values = this.form.getRawValue();
     this.auth.login(values.email, values.password).subscribe({
       next: () => {
-        console.debug('[LoginPage] Connexion réussie');
+        console.debug('[LoginPage] Sign-in succeeded');
         void this.router.navigateByUrl('/tracks');
       },
       error: (error: { error?: { message?: string } }) => {
-        console.error('[LoginPage] Échec de connexion', error);
-        this.error.set(error.error?.message ?? 'Erreur de connexion');
+        console.error('[LoginPage] Sign-in failed', error);
+        this.error.set(error.error?.message ?? 'Sign-in failed.');
       },
     });
   }

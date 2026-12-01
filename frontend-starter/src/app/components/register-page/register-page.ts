@@ -24,12 +24,12 @@ export class RegisterPageComponent {
     const values = this.form.getRawValue();
     this.auth.register(values.name, values.email, values.password).subscribe({
       next: () => {
-        console.debug('[RegisterPage] Inscription réussie');
+        console.debug('[RegisterPage] Registration succeeded');
         void this.router.navigateByUrl('/profile');
       },
       error: (error: { error?: { message?: string } }) => {
-        console.error('[RegisterPage] Échec de l’inscription', error);
-        this.error.set(error.error?.message ?? 'Erreur d’inscription');
+        console.error('[RegisterPage] Registration failed', error);
+        this.error.set(error.error?.message ?? 'Registration failed.');
       },
     });
   }

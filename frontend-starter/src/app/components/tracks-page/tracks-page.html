@@ -1,132 +1,160 @@
-<section>
-  <div class="hero">
-    <p class="eyebrow">MA BIBLIOTHÈQUE</p>
-    <h1>Backing tracks</h1>
-    <p>Importez, retrouvez et écoutez vos morceaux de travail.</p>
+<section class="tracks-page">
+  <div class="page-banner">
+    <div>
+      <p class="eyebrow"><span></span> YOUR SOUND ARCHIVE / 01</p>
+      <h1>Backing tracks</h1>
+      <p>Import, find, and listen to the tracks you use for practice.</p>
+    </div>
+    <div class="banner-graphic" aria-hidden="true">
+      <span></span><span></span><span></span>
+    </div>
   </div>
 
-  <div class="grid">
-    <article class="card">
-      <h2>Importer</h2>
-      <label>Titre<input [formControl]="title" [disabled]="uploading()" /></label>
-      <label>Fichier audio<input #audioInput type="file" accept="audio/*" (change)="choose($event)" [disabled]="uploading()" /></label>
-      <label>Cover image (optional)<input #coverInput type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseCover($event)" [disabled]="uploading()" /></label>
+  <div class="tracks-layout">
+    <aside class="panel upload-panel">
+      <div class="section-heading">
+        <div>
+          <p class="section-kicker">ADD TO THE MIX</p>
+          <h2>Upload a track</h2>
+        </div>
+        <span class="panel-symbol" aria-hidden="true">+</span>
+      </div>
+      <label class="field-label">
+        Track title
+        <input [formControl]="title" [disabled]="uploading()" />
+      </label>
+      <label class="field-label">
+        Audio file
+        <input #audioInput type="file" accept="audio/*" (change)="choose($event)"
+          [disabled]="uploading()" />
+      </label>
+      <label class="field-label">
+        Cover image (optional)
+        <input #coverInput type="file" accept="image/jpeg,image/png,image/webp"
+          (change)="chooseCover($event)" [disabled]="uploading()" />
+      </label>
       @if (uploadError()) {
-        <p role="alert">{{ uploadError() }}</p>
+        <p class="feedback feedback-error" role="alert">{{ uploadError() }}</p>
       }
       @if (uploadSuccess()) {
-        <p role="status">{{ uploadSuccess() }}</p>
+        <p class="feedback feedback-success" role="status">{{ uploadSuccess() }}</p>
       }
       @if (uploading()) {
-        <p role="status">Envoi en cours... {{ uploadProgress() }}%</p>
-        <progress
-          max="100"
-          [value]="uploadProgress()"
+        <p class="feedback" role="status">Uploading... {{ uploadProgress() }}%</p>
+        <progress class="upload-progress" max="100" [value]="uploadProgress()"
           [attr.aria-label]="'Upload progress: ' + uploadProgress() + '%'">
         </progress>
       }
-      <button type="button" (click)="upload()" [disabled]="!file || uploading()">
-        {{ uploading() ? 'Envoi...' : 'Envoyer' }}
+      <button class="action-button action-button-primary" type="button" (click)="upload()"
+        [disabled]="!file || uploading()">
+        {{ uploading() ? 'Uploading...' : 'Upload track' }}
       </button>
-    </article>
+    </aside>
 
-    <article class="card">
-      <div class="row">
-        <h2>Mes pistes</h2>
-        <button type="button" (click)="load()" [disabled]="loading()">Actualiser</button>
+    <section class="panel library-panel">
+      <div class="library-heading">
+        <div>
+          <p class="section-kicker">YOUR COLLECTION</p>
+          <h2>My tracks</h2>
+        </div>
+        <button class="action-button action-button-quiet" type="button" (click)="load()"
+          [disabled]="loading()">Refresh</button>
       </div>
-      <form class="filter" (submit)="$event.preventDefault(); applyTitleFilter()">
+
+      <form class="filter-form" (submit)="$event.preventDefault(); applyTitleFilter()">
         <label for="title-filter">Filter by title</label>
-        <div class="filter__controls">
-          <input
-            id="title-filter"
-            type="search"
-            placeholder="Search titles"
+        <div class="filter-controls">
+          <input id="title-filter" type="search" placeholder="Search titles"
             [formControl]="filterTitle" />
-          <button type="submit" [disabled]="loading()">Filter</button>
-          <button
-            type="button"
-            class="button-secondary"
-            (click)="clearTitleFilter()"
-            [disabled]="loading() || !filterTitle.value">
+          <button class="action-button action-button-primary" type="submit"
+            [disabled]="loading()">Filter</button>
+          <button class="action-button action-button-quiet" type="button"
+            (click)="clearTitleFilter()" [disabled]="loading() || !filterTitle.value">
             Clear
           </button>
         </div>
       </form>
+
       @if (loading()) {
-        <p role="status">Chargement...</p>
+        <p class="feedback" role="status">Loading...</p>
       }
       @if (error()) {
-        <p role="alert">{{ error() }}</p>
+        <p class="feedback feedback-error" role="alert">{{ error() }}</p>
       }
       @if (deleteSuccess()) {
-        <p role="status">{{ deleteSuccess() }}</p>
+        <p class="feedback feedback-success" role="status">{{ deleteSuccess() }}</p>
       }
-      @for (track of tracks(); track track.id) {
-        <article class="track-card" [class.is-playing]="currentTrack()?.id === track.id">
-          @if (coverUrls()[track.id]; as coverUrl) {
-            <img
-              class="track-card__cover"
-              [src]="coverUrl"
-              [alt]="'Cover image for ' + track.title" />
-          } @else {
-            <div class="track-card__cover track-card__cover--placeholder" aria-hidden="true">♪</div>
-          }
-          <div class="track-card__content">
-            <h3>{{ track.title }}</h3>
-            <p class="track-card__filename">{{ track.originalName }}</p>
-            <dl class="track-card__metadata">
-              <div>
-                <dt>Format</dt>
-                <dd>{{ track.mimeType }}</dd>
-              </div>
-              <div>
-                <dt>Size</dt>
-                <dd>{{ formatSize(track.size) }}</dd>
-              </div>
-              <div>
-                <dt>Added</dt>
-                <dd>{{ formatDate(track.createdAt) }}</dd>
-              </div>
-            </dl>
+
+      <div class="track-list">
+        @for (track of tracks(); track track.id) {
+          <article class="track-card" [class.is-playing]="currentTrack()?.id === track.id">
+            @if (coverUrls()[track.id]; as coverUrl) {
+              <img class="track-card__cover" [src]="coverUrl"
+                [alt]="'Cover image for ' + track.title" />
+            } @else {
+              <div class="track-card__cover track-card__cover--placeholder" aria-hidden="true">♪</div>
+            }
+            <div class="track-card__content">
+              <h3>{{ track.title }}</h3>
+              <p class="track-card__filename">{{ track.originalName }}</p>
+              <dl class="track-card__metadata">
+                <div>
+                  <dt>Format</dt>
+                  <dd>{{ track.mimeType }}</dd>
+                </div>
+                <div>
+                  <dt>Size</dt>
+                  <dd>{{ formatSize(track.size) }}</dd>
+                </div>
+                <div>
+                  <dt>Added</dt>
+                  <dd>{{ formatDate(track.createdAt) }}</dd>
+                </div>
+              </dl>
+            </div>
+            <div class="track-card__actions">
+              <button class="action-button action-button-primary" type="button" (click)="play(track)"
+                [disabled]="audioLoading() || deletingTrackId() !== null"
+                [attr.aria-label]="'Play ' + track.title"
+                [attr.aria-pressed]="currentTrack()?.id === track.id">
+                {{ currentTrack()?.id === track.id ? 'Playing' : 'Play' }}
+              </button>
+              <button class="action-button action-button-danger" type="button"
+                (click)="deleteTrack(track)" [disabled]="deletingTrackId() !== null"
+                [attr.aria-label]="'Delete ' + track.title">
+                {{ deletingTrackId() === track.id ? 'Deleting...' : 'Delete' }}
+              </button>
+            </div>
+          </article>
+        } @empty {
+          <div class="empty-state">
+            <span aria-hidden="true">♪</span>
+            <h3>No tracks yet.</h3>
+            <p>Upload your first track to start building your library.</p>
           </div>
-          <div class="track-card__actions">
-            <button
-              type="button"
-              (click)="play(track)"
-              [disabled]="audioLoading() || deletingTrackId() !== null"
-              [attr.aria-label]="'Play ' + track.title"
-              [attr.aria-pressed]="currentTrack()?.id === track.id">
-              {{ currentTrack()?.id === track.id ? 'Playing' : 'Play' }}
-            </button>
-            <button
-              type="button"
-              class="button-danger"
-              (click)="deleteTrack(track)"
-              [disabled]="deletingTrackId() !== null"
-              [attr.aria-label]="'Delete ' + track.title">
-              {{ deletingTrackId() === track.id ? 'Deleting...' : 'Delete' }}
-            </button>
-          </div>
-        </article>
-      } @empty {
-        <p>Aucune piste.</p>
-      }
-      <div class="pager">
-        <button type="button" (click)="go(page() - 1)" [disabled]="loading() || page() === 1">Préc.</button>
-        <span>Page {{ page() }} / {{ pages() }}</span>
-        <button type="button" (click)="go(page() + 1)" [disabled]="loading() || page() === pages()">Suiv.</button>
+        }
       </div>
+
+      <div class="pager">
+        <button class="action-button action-button-quiet" type="button"
+          (click)="go(page() - 1)" [disabled]="loading() || page() === 1">Previous</button>
+        <span>Page {{ page() }} / {{ pages() }}</span>
+        <button class="action-button action-button-quiet" type="button"
+          (click)="go(page() + 1)" [disabled]="loading() || page() === pages()">Next</button>
+      </div>
+
       @if (audioLoading()) {
-        <p role="status">Chargement de l’audio...</p>
+        <p class="feedback" role="status">Loading audio...</p>
       }
       @if (audioError()) {
-        <p role="alert">{{ audioError() }}</p>
+        <p class="feedback feedback-error" role="alert">{{ audioError() }}</p>
       }
       @if (audioUrl()) {
-        <p>Lecture en cours : {{ currentTrack()?.title }}</p>
-        <audio [src]="audioUrl()" controls autoplay (error)="onAudioError()"></audio>
+        <div class="player-dock">
+          <p>Now playing: <strong>{{ currentTrack()?.title }}</strong></p>
+          <audio [src]="audioUrl()" controls autoplay (error)="onAudioError()"></audio>
+        </div>
       }
-    </article>
+    </section>
   </div>
 </section>

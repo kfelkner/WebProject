@@ -1,18 +1,21 @@
-<header>
-  <div>
-    <b>Guitar Practice Cloud</b>
-    <small>Le cloud qui manque à votre ampli</small>
+<header class="site-header">
+  <div class="site-brand">
+    <span class="brand-mark" aria-hidden="true"><span></span></span>
+    <div class="brand-copy">
+      <b>GUITAR PRACTICE <span>CLOUD</span></b>
+      <small>Practice. Play. Move.</small>
+    </div>
   </div>
-  <nav aria-label="Navigation principale">
+  <nav class="site-nav" aria-label="Main navigation">
     @if (auth.token()) {
       <a routerLink="/tracks">Backing tracks</a>
-      <a routerLink="/profile">Profil</a>
-      <a routerLink="/testasem">TestAsem</a>
+      <a routerLink="/profile">Profile</a>
+      <a routerLink="/testasem">Rave Cam</a>
     }
     @if (auth.token()) {
       <a routerLink="/login" (click)="logout()">Log out</a>
     } @else {
-      <a routerLink="/login">Connexion</a>
+      <a routerLink="/login">Sign in</a>
     }
   </nav>
 </header>

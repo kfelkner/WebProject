@@ -1,5 +1,6 @@
 import {
   Component,
+  computed,
   ElementRef,
   OnDestroy,
   OnInit,
@@ -92,6 +93,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly audioFeatureCaptureActive = signal(false);
   readonly audioFeatureCaptureStatus = signal('');
   private trackLoadRequest = 0;
+  private trackCoverRequest = 0;
   private objectImage: HTMLImageElement | null = null;
   private readonly grayscaleFrame = new Uint8Array(640 * 480);
   private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
@@ -126,6 +128,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly selectedObjectFile = signal('');
   readonly tracks = signal<Track[]>([]);
   readonly selectedTrackId = signal('');
+  readonly selectedTrack = computed(
+    () => this.tracks().find((track) => track.id === this.selectedTrackId()) ?? null,
+  );
+  readonly trackCoverUrl = signal('');
   readonly audioFeatures = signal<AudioFeatures | null>(null);
   readonly audioStatus = signal('');
   readonly audioReactiveEnabled = signal(true);
@@ -163,6 +169,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroyed = true;
     this.trackLoadRequest += 1;
+    this.trackCoverRequest += 1;
     this.audioElement?.pause();
     this.audioElement = null;
     this.cancelAudioFeatureCapture();
@@ -186,6 +193,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.audioUrl.set('');
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
+    }
+    const trackCoverUrl = this.trackCoverUrl();
+    this.trackCoverUrl.set('');
+    if (trackCoverUrl) {
+      URL.revokeObjectURL(trackCoverUrl);
     }
   }
 
@@ -536,6 +548,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         }
         this.audioUrl.set(URL.createObjectURL(blob));
         this.selectedTrackId.set(track.id);
+        this.loadTrackCover(track);
         this.audioStatus.set('Track ready');
       },
       error: (error) => {
@@ -544,6 +557,34 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         }
         console.error('[TestAsemPage] Track loading failed', error);
         this.audioStatus.set('Could not load track');
+      },
+    });
+  }
+
+  private loadTrackCover(track: Track): void {
+    const requestId = ++this.trackCoverRequest;
+    const previousUrl = this.trackCoverUrl();
+    this.trackCoverUrl.set('');
+    if (previousUrl) {
+      URL.revokeObjectURL(previousUrl);
+    }
+
+    if (!track.hasCover) {
+      return;
+    }
+
+    this.trackService.cover(track.id).subscribe({
+      next: (blob) => {
+        if (this.destroyed || requestId !== this.trackCoverRequest) {
+          return;
+        }
+        this.trackCoverUrl.set(URL.createObjectURL(blob));
+      },
+      error: (error) => {
+        if (this.destroyed || requestId !== this.trackCoverRequest) {
+          return;
+        }
+        console.error('[TestAsemPage] Cover image loading failed', error);
       },
     });
   }

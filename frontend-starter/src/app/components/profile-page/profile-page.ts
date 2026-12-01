@@ -18,28 +18,28 @@ export class ProfilePageComponent {
     this.error.set('');
     this.auth.profile().subscribe({
       next: (user) => {
-        console.debug('[ProfilePage] Profil chargé', user.id);
+        console.debug('[ProfilePage] Profile loaded', user.id);
         this.form.setValue({ name: user.name });
       },
       error: (error: { error?: { message?: string } }) => {
-        console.error('[ProfilePage] Chargement impossible', error);
-        this.error.set(error.error?.message ?? 'Impossible de charger le profil');
+        console.error('[ProfilePage] Failed to load profile', error);
+        this.error.set(error.error?.message ?? 'Unable to load your profile.');
       },
     });
   }
 
   save(): void {
     if (!this.auth.token()) {
-      this.error.set('Vous devez être connecté pour modifier votre compte.');
+      this.error.set('You must be signed in to update your account.');
       return;
     }
 
     this.error.set('');
     this.auth.update(this.form.getRawValue().name).subscribe({
-      next: (user) => console.debug('[ProfilePage] Profil enregistré', user.id),
+      next: (user) => console.debug('[ProfilePage] Profile updated', user.id),
       error: (error: { error?: { message?: string } }) => {
-        console.error('[ProfilePage] Enregistrement impossible', error);
-        this.error.set(error.error?.message ?? 'Impossible de modifier le profil');
+        console.error('[ProfilePage] Failed to update profile', error);
+        this.error.set(error.error?.message ?? 'Unable to update your profile.');
       },
     });
   }

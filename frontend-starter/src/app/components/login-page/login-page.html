@@ -1,16 +1,35 @@
-<section class="card">
-  <h1>{{ auth.token() ? 'Déconnexion' : 'Connexion' }}</h1>
-  <form [formGroup]="form" (ngSubmit)="submit()">
-    @if (!auth.token()) {
-      <label>Email<input type="email" formControlName="email" /></label>
-      <label>Mot de passe<input type="password" formControlName="password" /></label>
+<section class="auth-page">
+  <div class="auth-visual">
+    <p class="auth-kicker">GPC / SOUND PLATFORM</p>
+    <div class="auth-lightshow" aria-hidden="true">
+      <span></span><span></span><span></span>
+      <div class="auth-disc"></div>
+    </div>
+    <div class="auth-visual-copy">
+      <p class="auth-kicker">YOUR PRACTICE, IN RHYTHM</p>
+      <h1>Keep your sound moving.</h1>
+      <p>Find your practice tracks and pick up your session wherever the rhythm takes you.</p>
+    </div>
+  </div>
+
+  <div class="auth-panel">
+    <p class="auth-panel-kicker">MEMBER ACCESS / 01</p>
+    <h2>{{ auth.token() ? 'Sign out' : 'Sign in' }}</h2>
+    <p class="auth-panel-copy">Sign in to access your music workspace.</p>
+    <form class="auth-form" [formGroup]="form" (ngSubmit)="submit()">
+      @if (!auth.token()) {
+        <label>Email<input type="email" formControlName="email" /></label>
+        <label>Password<input type="password" formControlName="password" /></label>
+      }
+      <button class="auth-submit" type="submit">
+        {{ auth.token() ? 'Log out' : 'Se connecter' }}
+      </button>
+    </form>
+    @if (!auth.token() && error()) {
+      <p class="auth-error" role="alert">{{ error() }}</p>
     }
-    <button type="submit">{{ auth.token() ? 'Log out' : 'Se connecter' }}</button>
-  </form>
-  @if (!auth.token() && error()) {
-    <p class="error">{{ error() }}</p>
-  }
-  @if (!auth.token()) {
-    <p><a routerLink="/register">Créer un compte</a></p>
-  }
+    @if (!auth.token()) {
+      <p class="auth-switch">New here? <a routerLink="/register">Create an account</a></p>
+    }
+  </div>
 </section>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestAsemPageComponent } from './testasem-page';
 import { AudioWasmService } from '../../shared/services/audio-wasm.service';
 import { FaceLandmarkerService } from '../../shared/services/face-landmarker.service';
+import { Track } from '../../shared/models/track.model';
 import { TrackService } from '../../shared/services/track.service';
 import { WasmService } from '../../shared/services/wasm.service';
 import { WebglCameraRendererService } from '../../shared/services/webgl-camera-renderer.service';
@@ -53,7 +54,11 @@ describe('TestAsemPageComponent camera lifecycle', () => {
         },
         {
           provide: TrackService,
-          useValue: { list: vi.fn(() => of({ items: [] })) },
+          useValue: {
+            list: vi.fn(() => of({ items: [] })),
+            audio: vi.fn(() => of(new Blob())),
+            cover: vi.fn(() => of(new Blob())),
+          },
         },
       ],
     }).compileComponents();
@@ -198,6 +203,62 @@ describe('TestAsemPageComponent camera lifecycle', () => {
 
     component.handleAudioStopped({ ended: false } as HTMLAudioElement);
     expect(component.audioStatus()).toBe('Track paused');
+  });
+
+  it('shows the selected track cover in the sound panel', () => {
+    const component = fixture.componentInstance;
+    const track: Track = {
+      id: 'track-1',
+      title: 'Neon Drive',
+      originalName: 'neon-drive.mp3',
+      mimeType: 'audio/mpeg',
+      size: 1024,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      hasCover: true,
+    };
+    const createObjectURL = vi.fn()
+      .mockReturnValueOnce('blob:audio')
+      .mockReturnValueOnce('blob:cover');
+    vi.stubGlobal('URL', {
+      createObjectURL,
+      revokeObjectURL: vi.fn(),
+    });
+    component.tracks.set([track]);
+
+    component['loadTrack'](track);
+    fixture.detectChanges();
+
+    const image = fixture.nativeElement.querySelector(
+      '.soundtrack-card__cover:not(.soundtrack-card__cover--placeholder)',
+    ) as HTMLImageElement;
+    expect(image.getAttribute('src')).toBe('blob:cover');
+    expect(fixture.nativeElement.textContent).toContain('Neon Drive');
+    expect(TestBed.inject(TrackService).cover).toHaveBeenCalledWith('track-1');
+  });
+
+  it('shows placeholder artwork and skips the cover request when a track has no cover', () => {
+    const component = fixture.componentInstance;
+    const track: Track = {
+      id: 'track-2',
+      title: 'No Cover',
+      originalName: 'no-cover.mp3',
+      mimeType: 'audio/mpeg',
+      size: 1024,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      hasCover: false,
+    };
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn().mockReturnValue('blob:audio'),
+      revokeObjectURL: vi.fn(),
+    });
+    component.tracks.set([track]);
+
+    component['loadTrack'](track);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.soundtrack-card__cover--placeholder'))
+      .not.toBeNull();
+    expect(TestBed.inject(TrackService).cover).not.toHaveBeenCalled();
   });
 
   it('pops on audio hits but remains visible between hits', () => {

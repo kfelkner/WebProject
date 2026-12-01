@@ -243,11 +243,11 @@ export function createApp() {
         // auth à la requête, et sub est la propriété qui contient l'identifiant de l'utilisateur.
       const user = await User.findById(req.auth.sub);
       if (!user) {
-        console.warn(`[user] Profil introuvable : ${req.auth.sub}`);
+        console.warn(`[user] Profile not found: ${req.auth.sub}`);
         return res.status(404).json({ message: "Utilisateur inconnu" });
       }
 
-      console.log(`[user] Profil envoyé : ${user.id}`);
+      console.log(`[user] Profile returned: ${user.id}`);
       res.json(user.toPublic());
     } catch (error) {
       console.error("[user] Erreur de lecture du profil", error);
@@ -370,7 +370,7 @@ export function createApp() {
           await fsPromises.unlink(audioFile.path);
           return res
             .status(400)
-            .json({ message: "L’image de couverture doit faire au maximum 5 Mo" });
+            .json({ message: "Cover image must be no larger than 5 MB." });
         }
 
         const track = await Track.create({

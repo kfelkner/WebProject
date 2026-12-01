@@ -73,7 +73,7 @@ describe('TracksPageComponent', () => {
 
     expect(component.uploading()).toBe(false);
     expect(component.uploadProgress()).toBe(100);
-    expect(component.uploadSuccess()).toContain('succès');
+    expect(component.uploadSuccess()).toContain('successfully');
     expect(service.list).toHaveBeenCalledTimes(2);
   });
 

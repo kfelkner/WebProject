@@ -69,7 +69,7 @@ export class TracksPageComponent implements OnDestroy {
     this.file = (event.target as HTMLInputElement).files?.[0];
     this.uploadError.set('');
     this.uploadSuccess.set('');
-    console.debug('[TracksPage] Fichier sélectionné', this.file?.name);
+    console.debug('[TracksPage] File selected', this.file?.name);
   }
 
   load(): void {
@@ -77,14 +77,14 @@ export class TracksPageComponent implements OnDestroy {
     this.error.set('');
     this.service.list(this.page(), 5, this.filterTitle.value.trim()).subscribe({
       next: (response) => {
-        console.debug('[TracksPage] Pistes chargées', response.items.length);
+        console.debug('[TracksPage] Tracks loaded', response.items.length);
         this.tracks.set(response.items);
         this.pages.set(response.pages);
         this.loadCovers(response.items);
         this.loading.set(false);
       },
       error: (error: HttpErrorResponse) => {
-        console.error('[TracksPage] Chargement impossible', error.status);
+        console.error('[TracksPage] Failed to load tracks', error.status);
         this.error.set(this.httpErrorMessage(error, 'Unable to load your tracks.'));
         this.loading.set(false);
       },
@@ -121,7 +121,7 @@ export class TracksPageComponent implements OnDestroy {
           }));
         },
         error: (error: HttpErrorResponse) => {
-          console.error('[TracksPage] Couverture impossible', error.status);
+          console.error('[TracksPage] Failed to load cover image', error.status);
         },
       });
     }
@@ -159,7 +159,7 @@ export class TracksPageComponent implements OnDestroy {
 
     this.service.delete(track.id).subscribe({
       next: () => {
-        console.debug('[TracksPage] Piste supprimée', track.id);
+        console.debug('[TracksPage] Track deleted', track.id);
         if (this.currentTrack()?.id === track.id) {
           this.playbackRequest++;
           const url = this.audioUrl();
@@ -179,7 +179,7 @@ export class TracksPageComponent implements OnDestroy {
         this.load();
       },
       error: (error: HttpErrorResponse) => {
-        console.error('[TracksPage] Suppression impossible', error.status);
+        console.error('[TracksPage] Failed to delete track', error.status);
         this.error.set(
           this.httpErrorMessage(error, 'Unable to delete this track.'),
         );
@@ -212,28 +212,28 @@ export class TracksPageComponent implements OnDestroy {
 
     const file = this.file;
     if (!file) {
-      this.uploadError.set('Veuillez sélectionner un fichier audio.');
+      this.uploadError.set('Please select an audio file.');
       return;
     }
 
     if (file.size > this.maxFileSize) {
-      this.uploadError.set('Le fichier doit faire au maximum 25 Mo.');
+      this.uploadError.set('The file must be no larger than 25 MB.');
       return;
     }
 
     if (!this.allowedAudioTypes.has(file.type)) {
-      this.uploadError.set('Ce format audio n’est pas accepté.');
+      this.uploadError.set('This audio format is not supported.');
       return;
     }
 
     const cover = this.coverFile;
     if (cover && cover.size > this.maxCoverSize) {
-      this.uploadError.set('L’image doit faire au maximum 5 Mo.');
+      this.uploadError.set('The image must be no larger than 5 MB.');
       return;
     }
 
     if (cover && !this.allowedCoverTypes.has(cover.type)) {
-      this.uploadError.set('Ce format d’image n’est pas accepté.');
+      this.uploadError.set('This image format is not supported.');
       return;
     }
 
@@ -252,7 +252,7 @@ export class TracksPageComponent implements OnDestroy {
 
         if (event.type === HttpEventType.Response && event.body) {
           const track = event.body;
-          console.debug('[TracksPage] Piste envoyée', track.id);
+          console.debug('[TracksPage] Track uploaded', track.id);
           this.title.setValue('');
           this.file = undefined;
           this.coverFile = undefined;
@@ -263,16 +263,16 @@ export class TracksPageComponent implements OnDestroy {
             this.coverInput.nativeElement.value = '';
           }
           this.uploadProgress.set(100);
-          this.uploadSuccess.set('Piste envoyée avec succès.');
+          this.uploadSuccess.set('Track uploaded successfully.');
           this.page.set(1);
           this.uploading.set(false);
           this.load();
         }
       },
       error: (error: HttpErrorResponse) => {
-        console.error('[TracksPage] Envoi impossible', error.status);
+        console.error('[TracksPage] Failed to upload track', error.status);
         this.uploadError.set(
-          this.httpErrorMessage(error, 'Impossible d’envoyer la piste.'),
+          this.httpErrorMessage(error, 'Unable to upload the track.'),
         );
         this.uploadProgress.set(0);
         this.uploading.set(false);
@@ -291,7 +291,7 @@ export class TracksPageComponent implements OnDestroy {
           return;
         }
 
-        console.debug('[TracksPage] Audio chargé', track.id);
+        console.debug('[TracksPage] Audio loaded', track.id);
         const previousUrl = this.audioUrl();
         if (previousUrl) URL.revokeObjectURL(previousUrl);
         this.currentTrack.set(track);
@@ -303,9 +303,9 @@ export class TracksPageComponent implements OnDestroy {
           return;
         }
 
-        console.error('[TracksPage] Lecture impossible', error.status);
+        console.error('[TracksPage] Failed to load audio', error.status);
         this.audioError.set(
-          this.httpErrorMessage(error, 'Impossible de charger cet audio.'),
+          this.httpErrorMessage(error, 'Unable to load this audio.'),
         );
         this.audioLoading.set(false);
       },
@@ -313,7 +313,7 @@ export class TracksPageComponent implements OnDestroy {
   }
 
   onAudioError(): void {
-    this.audioError.set('Le navigateur ne peut pas lire cet audio.');
+    this.audioError.set('Your browser cannot play this audio.');
   }
 
   private httpErrorMessage(

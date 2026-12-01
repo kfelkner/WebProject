@@ -1,13 +1,30 @@
-<section class="card">
-  <h1>Créer un compte</h1>
-  <form [formGroup]="form" (ngSubmit)="submit()">
-    <label>Nom<input formControlName="name" /></label>
-    <label>Email<input type="email" formControlName="email" /></label>
-    <label>Mot de passe<input type="password" formControlName="password" /></label>
-    <button type="submit">Créer mon compte</button>
-  </form>
-  @if (error()) {
-    <p class="error">{{ error() }}</p>
-  }
-  <p><a routerLink="/login">Déjà inscrit ?</a></p>
+<section class="auth-page">
+  <div class="auth-visual auth-visual-register">
+    <p class="auth-kicker">GPC / SOUND PLATFORM</p>
+    <div class="auth-lightshow" aria-hidden="true">
+      <span></span><span></span><span></span>
+      <div class="auth-disc"></div>
+    </div>
+    <div class="auth-visual-copy">
+      <p class="auth-kicker">START YOUR NEXT SESSION</p>
+      <h1>Make room for the music.</h1>
+      <p>Build a library that feels like yours and keep your sessions close at hand.</p>
+    </div>
+  </div>
+
+  <div class="auth-panel">
+    <p class="auth-panel-kicker">CREATE YOUR SPACE / 02</p>
+    <h2>Create an account</h2>
+    <p class="auth-panel-copy">A few details and your practice space is ready.</p>
+    <form class="auth-form" [formGroup]="form" (ngSubmit)="submit()">
+      <label>Name<input formControlName="name" /></label>
+      <label>Email<input type="email" formControlName="email" /></label>
+      <label>Password<input type="password" formControlName="password" /></label>
+      <button class="auth-submit" type="submit">Create my account</button>
+    </form>
+    @if (error()) {
+      <p class="auth-error" role="alert">{{ error() }}</p>
+    }
+    <p class="auth-switch">Already have an account? <a routerLink="/login">Sign in</a></p>
+  </div>
 </section>

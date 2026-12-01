@@ -1,125 +1,240 @@
-<section class="card">
-  <h1>TestAsem</h1>
-  <p>Wasm module status: {{ status() }}</p>
-  <div class="camera" [class.camera-fallback]="renderingMode() === 'canvas'">
-    <video #cameraVideo autoplay muted playsinline></video>
-    <canvas id="cameraOutput" #cameraOutput aria-label="Filtered camera output"></canvas>
-    <canvas id="cameraFallback" #cameraFallback aria-label="Filtered camera fallback output"></canvas>
-    <p>Renderer: {{ renderingMode() }}</p>
-    <div class="object-controls">
-      <button type="button" (click)="toggleObject()">
-        {{ objectVisible() ? 'Hide test object' : 'Show test object' }}
-      </button>
-      <label>
-        <input type="checkbox" [checked]="multipleObjectsEnabled()"
-          (change)="toggleMultipleObjects()" />
-        Arrange three objects around the anchor
-      </label>
-      <label>
-        <input type="checkbox" [checked]="faceTrackingEnabled()" (change)="toggleFaceTracking()" />
-        Attach object to first detected face
-      </label>
-      <label>
-        <input type="checkbox" [checked]="landmarkTrackingEnabled()"
-          (change)="toggleLandmarkTracking()" />
-        Enable landmark-based head rotation
-      </label>
-      <label>
-        Audio track
-        <select [value]="selectedTrackId()" (change)="selectTrack($event)">
-          <option value="">Select a track</option>
-          @for (track of tracks(); track track.id) {
-            <option [value]="track.id">{{ track.title }}</option>
-          }
-        </select>
-      </label>
-      <label>
-        <input type="checkbox" [checked]="audioReactiveEnabled()"
-          (change)="toggleAudioReactive()" />
-        Enable audio-reactive object animation
-      </label>
-      @if (audioUrl()) {
-        <audio #trackAudio [src]="audioUrl()" controls
-          (play)="analyzeAudio(trackAudio)" (pause)="handleAudioStopped(trackAudio)"
-          (ended)="handleAudioStopped(trackAudio)"></audio>
-        <p>{{ audioStatus() }}</p>
-        <button type="button" (click)="toggleAudioFeatureCapture()">
-          {{ audioFeatureCaptureActive() ? 'Stop and download capture' : 'Capture 10s audio data' }}
-        </button>
-        <p>{{ audioFeatureCaptureStatus() }}</p>
-        @if (audioFeatures(); as features) {
-          <p>
-            RMS {{ features.rms.toFixed(3) }} · Bass {{ features.bass.toFixed(3) }} ·
-            Mid {{ features.mid.toFixed(3) }} · Treble {{ features.treble.toFixed(3) }} ·
-            Onset {{ features.onset.toFixed(3) }}
-          </p>
-        }
-      }
-      <label>
-        Object horizontal position
-        <input type="range" min="0" max="1" step="0.01"
-          [value]="objectX()" (input)="updateObjectPosition('x', $event)"
-          [disabled]="faceTrackingEnabled()" />
-      </label>
-      <label>
-        Object vertical position
-        <input type="range" min="0" max="1" step="0.01"
-          [value]="objectY()" (input)="updateObjectPosition('y', $event)"
-          [disabled]="faceTrackingEnabled()" />
-      </label>
-      <label>
-        Object scale
-        <input type="range" min="0.05" max="0.8" step="0.01"
-          [value]="objectScale()" (input)="updateObjectScale($event)"
-          [disabled]="faceTrackingEnabled()" />
-      </label>
-      <label>
-        Depth strength
-        <input type="range" min="0" max="1" step="0.01"
-          [value]="objectDepthStrength()" (input)="updateObjectDepth($event)" />
-      </label>
-      <label>
-        Upload object image
-        <input type="file" accept="image/png,image/jpeg" (change)="processObjectImage($event)" />
-      </label>
-      @if (selectedObjectFile()) {
-        <p>Object: {{ selectedObjectFile() }}</p>
-      }
-    </div>
-    <div class="row">
-      <button type="button" (click)="startCamera()"
-        [disabled]="cameraRunning() || cameraStarting()">
-        {{ cameraStarting() ? 'Starting camera...' : 'Start camera' }}
-      </button>
-      <button type="button" (click)="stopCamera()"
-        [disabled]="!cameraRunning() && !cameraStarting()">
-        {{ cameraStarting() ? 'Cancel camera start' : 'Stop camera' }}
-      </button>
-      <button type="button" (click)="toggleFilter()" [disabled]="!cameraRunning()">
-        {{ filterEnabled() ? 'Disable negative filter' : 'Enable negative filter' }}
-      </button>
-    </div>
-    @if (cameraRunning()) {
-      <p>Live faces detected: {{ faces().length }}</p>
-    }
-  </div>
-  <label>
-    Test image
-    <input type="file" accept="image/png,image/jpeg" (change)="processImage($event)" />
-  </label>
-  @if (selectedFile()) {
-    <p>Processed: {{ selectedFile() }}</p>
-    <p>Faces detected: {{ faces().length }}</p>
-    @for (face of faces(); track $index) {
-      <p>
-        Face {{ $index + 1 }}:
-        center ({{ face.centerX.toFixed(1) }}, {{ face.centerY.toFixed(1) }}),
-        size {{ face.size.toFixed(1) }},
-        confidence {{ face.confidence.toFixed(2) }}
+<section class="studio-page">
+  <div class="studio-heading">
+    <div>
+      <p class="eyebrow"><span></span> LIVE FILTER LAB / 01</p>
+      <h1>Rave <span>Cam</span></h1>
+      <p class="page-description">
+        A real-time camera filter powered by face tracking, WebAssembly, and sound.
       </p>
-    }
-  }
+    </div>
+    <div class="engine-status">
+      <span class="engine-light" [class.engine-light-active]="cameraRunning()"></span>
+      <div>
+        <small>WASM ENGINE</small>
+        <strong>{{ status() }}</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="studio-layout">
+    <section class="panel preview-panel" aria-label="Camera studio">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">01 / CAMERA</p>
+          <h2>Live preview</h2>
+        </div>
+        <span class="renderer-tag">{{ renderingMode() }} renderer</span>
+      </div>
+
+      <div class="camera-stage camera" [class.camera-fallback]="renderingMode() === 'canvas'">
+        <video #cameraVideo autoplay muted playsinline></video>
+        <canvas id="cameraOutput" #cameraOutput aria-label="Filtered camera output"></canvas>
+        <canvas id="cameraFallback" #cameraFallback aria-label="Filtered camera fallback output"></canvas>
+        <div class="laser-overlay" aria-hidden="true"></div>
+        <div class="stage-indicators">
+          <span class="live-indicator" [class.live-indicator-active]="cameraRunning()">
+            <span></span>{{ cameraRunning() ? 'LIVE' : 'STANDBY' }}
+          </span>
+          <span class="resolution-indicator">640 × 480</span>
+        </div>
+      </div>
+
+      <div class="preview-footer">
+        <p>{{ cameraRunning() ? 'Camera feed is active' : 'Start the camera to enter the studio' }}</p>
+        @if (cameraRunning()) {
+          <p class="face-count">{{ faces().length }} faces detected</p>
+        }
+      </div>
+
+      <div class="action-row">
+        <button class="button button-primary" type="button" (click)="startCamera()"
+          [disabled]="cameraRunning() || cameraStarting()">
+          {{ cameraStarting() ? 'Starting camera...' : 'Start camera' }}
+        </button>
+        <button class="button button-secondary" type="button" (click)="stopCamera()"
+          [disabled]="!cameraRunning() && !cameraStarting()">
+          {{ cameraStarting() ? 'Cancel start' : 'Stop camera' }}
+        </button>
+        <button class="button button-secondary" type="button" (click)="toggleFilter()"
+          [disabled]="!cameraRunning()">
+          {{ filterEnabled() ? 'Disable negative' : 'Enable negative' }}
+        </button>
+      </div>
+    </section>
+
+    <aside class="control-stack" aria-label="Filter controls">
+      <section class="panel control-panel">
+        <div class="panel-heading compact-heading">
+          <div>
+            <p class="section-kicker">02 / SOUND</p>
+            <h2>Audio reactive</h2>
+          </div>
+          <span class="control-orb sound-orb" aria-hidden="true"></span>
+        </div>
+
+        <label class="field-label">
+          Audio track
+          <select [value]="selectedTrackId()" (change)="selectTrack($event)">
+            <option value="">Select a track</option>
+            @for (track of tracks(); track track.id) {
+              <option [value]="track.id">{{ track.title }}</option>
+            }
+          </select>
+        </label>
+
+        @if (selectedTrack(); as track) {
+          <div class="soundtrack-card">
+            @if (trackCoverUrl(); as coverUrl) {
+              <img class="soundtrack-card__cover" [src]="coverUrl" alt="" />
+            } @else {
+              <div class="soundtrack-card__cover soundtrack-card__cover--placeholder"
+                aria-hidden="true">♪</div>
+            }
+            <div class="soundtrack-card__details">
+              <span>SELECTED TRACK</span>
+              <strong>{{ track.title }}</strong>
+            </div>
+          </div>
+        }
+
+        <label class="toggle-row">
+          <input type="checkbox" [checked]="audioReactiveEnabled()"
+            (change)="toggleAudioReactive()" />
+          <span>
+            <strong>Sound-driven movement</strong>
+            <small>Let the beat and high frequencies shape the filter.</small>
+          </span>
+        </label>
+
+        @if (audioUrl()) {
+          <audio #trackAudio [src]="audioUrl()" controls
+            (play)="analyzeAudio(trackAudio)" (pause)="handleAudioStopped(trackAudio)"
+            (ended)="handleAudioStopped(trackAudio)"></audio>
+          <p class="status-note">{{ audioStatus() }}</p>
+          <button class="button button-secondary capture-button" type="button"
+            (click)="toggleAudioFeatureCapture()">
+            {{ audioFeatureCaptureActive() ? 'Stop and download capture' : 'Capture 10s audio data' }}
+          </button>
+          @if (audioFeatureCaptureStatus()) {
+            <p class="status-note">{{ audioFeatureCaptureStatus() }}</p>
+          }
+          @if (audioFeatures(); as features) {
+            <div class="feature-grid" aria-label="Live audio features">
+              <div><span>RMS</span><strong>{{ features.rms.toFixed(3) }}</strong></div>
+              <div><span>BASS</span><strong>{{ features.bass.toFixed(3) }}</strong></div>
+              <div><span>MID</span><strong>{{ features.mid.toFixed(3) }}</strong></div>
+              <div><span>TREBLE</span><strong>{{ features.treble.toFixed(3) }}</strong></div>
+              <div><span>ONSET</span><strong>{{ features.onset.toFixed(3) }}</strong></div>
+            </div>
+          }
+        } @else {
+          <p class="empty-note">Choose a track to unlock beat-reactive movement.</p>
+        }
+      </section>
+
+      <section class="panel control-panel">
+        <div class="panel-heading compact-heading">
+          <div>
+            <p class="section-kicker">03 / TRACKING</p>
+            <h2>Face & objects</h2>
+          </div>
+          <span class="control-orb tracking-orb" aria-hidden="true"></span>
+        </div>
+
+        <label class="toggle-row">
+          <input type="checkbox" [checked]="objectVisible()" (change)="toggleObject()" />
+          <span>
+            <strong>Show filter object</strong>
+            <small>Toggle the selected visual effect.</small>
+          </span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" [checked]="multipleObjectsEnabled()"
+            (change)="toggleMultipleObjects()" />
+          <span>
+            <strong>Three-object orbit</strong>
+            <small>Arrange three objects around the anchor.</small>
+          </span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" [checked]="faceTrackingEnabled()" (change)="toggleFaceTracking()" />
+          <span>
+            <strong>Face tracking</strong>
+            <small>Attach the effect to the first detected face.</small>
+          </span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" [checked]="landmarkTrackingEnabled()"
+            (change)="toggleLandmarkTracking()" />
+          <span>
+            <strong>Head rotation</strong>
+            <small>Use facial landmarks to follow your head tilt.</small>
+          </span>
+        </label>
+      </section>
+
+      <section class="panel control-panel">
+        <div class="panel-heading compact-heading">
+          <div>
+            <p class="section-kicker">04 / CUSTOMIZE</p>
+            <h2>Object setup</h2>
+          </div>
+          <span class="control-orb object-orb" aria-hidden="true"></span>
+        </div>
+
+        <label class="slider-field">
+          <span>Horizontal position <strong>{{ objectX().toFixed(2) }}</strong></span>
+          <input type="range" min="0" max="1" step="0.01"
+            [value]="objectX()" (input)="updateObjectPosition('x', $event)"
+            [disabled]="faceTrackingEnabled()" />
+        </label>
+        <label class="slider-field">
+          <span>Vertical position <strong>{{ objectY().toFixed(2) }}</strong></span>
+          <input type="range" min="0" max="1" step="0.01"
+            [value]="objectY()" (input)="updateObjectPosition('y', $event)"
+            [disabled]="faceTrackingEnabled()" />
+        </label>
+        <label class="slider-field">
+          <span>Object scale <strong>{{ objectScale().toFixed(2) }}</strong></span>
+          <input type="range" min="0.05" max="0.8" step="0.01"
+            [value]="objectScale()" (input)="updateObjectScale($event)"
+            [disabled]="faceTrackingEnabled()" />
+        </label>
+        <label class="slider-field">
+          <span>Depth strength <strong>{{ objectDepthStrength().toFixed(2) }}</strong></span>
+          <input type="range" min="0" max="1" step="0.01"
+            [value]="objectDepthStrength()" (input)="updateObjectDepth($event)" />
+        </label>
+        <label class="field-label upload-field">
+          Upload object image
+          <input type="file" accept="image/png,image/jpeg" (change)="processObjectImage($event)" />
+        </label>
+        @if (selectedObjectFile()) {
+          <p class="status-note">Loaded: {{ selectedObjectFile() }}</p>
+        }
+      </section>
+    </aside>
+  </div>
+
   @if (error()) {
-    <p class="error">{{ error() }}</p>
+    <p class="error error-banner" role="alert">{{ error() }}</p>
   }
+
+  <details class="diagnostics-panel">
+    <summary>Diagnostics and test image</summary>
+    <label class="field-label">
+      Test image
+      <input type="file" accept="image/png,image/jpeg" (change)="processImage($event)" />
+    </label>
+    @if (selectedFile()) {
+      <p class="status-note">Processed: {{ selectedFile() }}</p>
+      <p class="status-note">Faces detected: {{ faces().length }}</p>
+      @for (face of faces(); track $index) {
+        <p class="status-note">
+          Face {{ $index + 1 }}: center ({{ face.centerX.toFixed(1) }}, {{ face.centerY.toFixed(1) }}),
+          size {{ face.size.toFixed(1) }}, confidence {{ face.confidence.toFixed(2) }}
+        </p>
+      }
+    }
+  </details>
 </section>
