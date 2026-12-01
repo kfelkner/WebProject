@@ -266,4 +266,84 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(component['objectInstances'][0].scale).toBeGreaterThan(troughScale * 2);
     expect(component['objectInstances'][0].opacity).toBeGreaterThan(troughOpacity * 2);
   });
+
+  it('adds a secondary pulse for high-frequency peaks', () => {
+    const component = fixture.componentInstance;
+    component['isAudioPlaybackActive'] = vi.fn().mockReturnValue(true);
+    component.audioFeatures.set({
+      rms: 0.7,
+      bass: 0,
+      mid: 0,
+      treble: 0.05,
+      onset: 0.1,
+    });
+    component['updateObjectOptions'](100);
+    const lowTrebleScale = component['objectInstances'][0].scale;
+    const lowTrebleOpacity = component['objectInstances'][0].opacity;
+
+    component.audioFeatures.set({
+      rms: 0.7,
+      bass: 0,
+      mid: 0,
+      treble: 0.18,
+      onset: 0.1,
+    });
+    component['updateObjectOptions'](133);
+
+    expect(component['objectInstances'][0].scale).toBeGreaterThan(lowTrebleScale * 2);
+    expect(component['objectInstances'][0].opacity).toBeGreaterThan(lowTrebleOpacity);
+  });
+
+  it('preserves the full beat pulse when treble is also high', () => {
+    const component = fixture.componentInstance;
+    component['isAudioPlaybackActive'] = vi.fn().mockReturnValue(true);
+    component.audioFeatures.set({
+      rms: 0.8,
+      bass: 0.02,
+      mid: 0.05,
+      treble: 0.05,
+      onset: 0.95,
+    });
+    component['updateObjectOptions'](100);
+    const beatScale = component['objectInstances'][0].scale;
+    const beatOpacity = component['objectInstances'][0].opacity;
+
+    component.audioFeatures.set({
+      rms: 0.8,
+      bass: 0.02,
+      mid: 0.05,
+      treble: 0.18,
+      onset: 0.95,
+    });
+    component['updateObjectOptions'](133);
+
+    expect(component['objectInstances'][0].scale).toBe(beatScale);
+    expect(component['objectInstances'][0].opacity).toBe(beatOpacity);
+  });
+
+  it('keeps the sample bass range below saturation so onset peaks stand out', () => {
+    const component = fixture.componentInstance;
+    component['isAudioPlaybackActive'] = vi.fn().mockReturnValue(true);
+    component.audioFeatures.set({
+      rms: 1,
+      bass: 0.055,
+      mid: 0.09,
+      treble: 0.06,
+      onset: 0.4,
+    });
+    component['updateObjectOptions'](100);
+    const steadyScale = component['objectInstances'][0].scale;
+
+    component.audioFeatures.set({
+      rms: 1,
+      bass: 0.055,
+      mid: 0.09,
+      treble: 0.06,
+      onset: 0.72,
+    });
+    component['updateObjectOptions'](133);
+
+    expect(component['objectInstances'][0].scale).toBeGreaterThan(steadyScale * 1.5);
+    expect(component['objectInstances'][0].scale).toBeLessThan(component.objectScale() * 2.5);
+  });
 });

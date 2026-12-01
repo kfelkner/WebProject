@@ -30,7 +30,8 @@ The current mappings are intentionally bounded in the Angular scene logic:
 
 | Audio feature | Object response |
 | --- | --- |
-| Bass and onset | Thresholded onset plus bass drives a curved pulse for scale, opacity, and an upward punch |
+| Bass and onset | Thresholded onset plus bass drives the main curved pulse for scale, opacity, and an upward punch |
+| Treble | High treble adds a secondary pulse capped at 45% of the full pulse range; it is max-combined so it cannot weaken a beat pulse |
 | Mid | Horizontal sway: sinusoidal movement capped at `0.06` normalized screen width |
 | Treble | Vertical float capped at `0.05` normalized screen height; also increases depth lighting |
 | Playback | During quiet playback the object shrinks and dims but stays visible; when paused it returns to its base appearance |
@@ -42,6 +43,8 @@ position and scale when enabled; the audio offsets are layered on top. These
 gains are tuning values rather than physical units, so they can be adjusted
 for stronger or calmer movement without changing the FFT feature definitions.
 Near-silent frames suppress band and onset responses without hiding the object.
+The bass pulse gain is calibrated to avoid saturating on loud captures, leaving
+onset peaks room to create distinct accents.
 
 ## Native validation
 

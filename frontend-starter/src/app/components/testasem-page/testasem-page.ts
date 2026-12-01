@@ -40,7 +40,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private static readonly AUDIO_IDLE_OPACITY = 0.45;
   private static readonly AUDIO_ONSET_THRESHOLD = 0.2;
   private static readonly AUDIO_ONSET_RANGE = 0.65;
-  private static readonly AUDIO_BASS_PULSE_GAIN = 24;
+  private static readonly AUDIO_BASS_PULSE_GAIN = 8;
+  private static readonly AUDIO_TREBLE_PULSE_THRESHOLD = 0.06;
+  private static readonly AUDIO_TREBLE_PULSE_RANGE = 0.12;
+  private static readonly AUDIO_TREBLE_PULSE_GAIN = 0.45;
   private static readonly AUDIO_PULSE_CURVE = 1.35;
   private static readonly AUDIO_CAPTURE_DURATION_MS = 10_000;
   private readonly wasm = inject(WasmService);
@@ -760,7 +763,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const mid = features?.mid ?? 0;
     const treble = features?.treble ?? 0;
     const onset = features?.onset ?? 0;
-    const audioPulse = features
+    const beatPulse = features
       ? Math.pow(
           Math.max(
             Math.min(
@@ -776,6 +779,17 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
           TestAsemPageComponent.AUDIO_PULSE_CURVE,
         )
       : 0;
+    const treblePulse = features
+      ? Math.min(
+          1,
+          Math.max(
+            0,
+            (treble - TestAsemPageComponent.AUDIO_TREBLE_PULSE_THRESHOLD)
+              / TestAsemPageComponent.AUDIO_TREBLE_PULSE_RANGE,
+          ),
+        ) * TestAsemPageComponent.AUDIO_TREBLE_PULSE_GAIN
+      : 0;
+    const audioPulse = Math.max(beatPulse, treblePulse);
     const horizontalSway = features
       ? Math.sin(timestamp * 0.004) * Math.min(0.06, mid * 0.35)
       : 0;
