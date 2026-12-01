@@ -176,7 +176,7 @@ Commit milestone: `add native Wasm audio analysis core`.
 
 **Goal:** Analyze the tracks already available in the application.
 
-Current progress: track selection, blob loading, HTML audio playback, Web Audio analyser capture, and the Wasm feature bridge are implemented on `TestAsem`. The camera render loop currently feeds one fixed 1024-sample block per frame and displays RMS/band values for browser validation.
+Current progress: track selection, blob loading, HTML audio playback, Web Audio analyser capture, and the Wasm feature bridge are implemented on `TestAsem`. A dedicated 30 Hz timer feeds fixed 1024-sample blocks independently of the camera detector loop and displays RMS/band values for browser validation.
 
 Implementation:
 
@@ -196,7 +196,7 @@ Validation:
 - No unbounded PCM queue grows.
 - Audio cleanup works on route navigation.
 
-Current validation: `npm run build` passes. Browser validation remains: open `/testasem`, select a track, start playback, and confirm the displayed RMS/band values change.
+Current validation: `npm run build` passes. Browser checks confirmed track features update during playback, analysis continues across camera stop/restart, pause stops analysis, and route navigation cleans up without continuing analysis.
 
 Commit milestone: `connect tracks to Wasm audio analysis`.
 
@@ -227,6 +227,15 @@ Commit milestone: `add rhythm-reactive shader animation`.
 
 **Goal:** Combine camera, face, object, shader, audio, and Wasm lifecycle.
 
+Current progress: audio feature processing now has a dedicated 30 Hz timer, independent of the camera detector cadence. Pause, track replacement, disabling audio reactivity, errors, and component destruction stop the timer. Browser checks confirmed playback, camera stop/restart, pause, and route cleanup behavior.
+Pico detection was briefly reduced to every other camera frame, but browser testing showed worse responsiveness during movement. It has been restored to every camera frame, with the original sticky-face hold/reset thresholds. Defer cadence optimization until measured in Step 11; consider motion-adaptive cadence if profiling justifies it.
+During head turns, the sticky face lock now holds through 30 missed detector frames before hiding and resets after 60. Optional landmark rotation samples every other camera frame and falls back to face-box tracking if landmark inference throws.
+Camera startup is also single-flight: repeated start requests are ignored, and a pending permission/play request is invalidated and its stream stopped if camera stop or route destruction occurs before startup completes.
+Browser validation: cancelling during Chrome's permission prompt leaves the camera stopped after the prompt completes; Chrome requests a page reload as part of the permission flow.
+Stopping the camera clears stale face/landmark state. An externally ended camera track now stops rendering, releases resources, and reports that the camera stream ended.
+Browser validation: disconnecting or disabling the camera while running stops the camera cleanly and reports the ended stream.
+Route teardown now pauses audio, invalidates pending track downloads, closes the audio context with explicit error reporting, and invalidates in-flight Wasm/landmark initialization so late completions cannot retain resources.
+
 Implementation:
 
 - Create one scene coordinator for timestamps and state.
@@ -246,7 +255,31 @@ Validation:
 
 Commit milestone: `integrate audio reactive AR scene`.
 
-## Step 10: Measure and optimize
+## Step 10: Add multiple face-anchored objects
+
+**Goal:** Render and animate a small group of objects around the tracked face.
+
+Implementation:
+
+- Start with three instances of the selected object image, arranged around the confirmed face anchor.
+- Keep each instance's position relative to the same smoothed face center and scale.
+- Animate the group together from audio features, with small per-instance phase offsets for an orbiting/ring effect.
+- Apply the same bounded bass, mid, treble, and onset controls to the group.
+- Keep the group stable through brief detector misses and hide/reset all instances together after tracking is lost.
+- Reuse the uploaded texture and existing GPU resources; do not upload or allocate per instance per frame.
+- Keep the single-object mode available as a fallback and comparison.
+
+Validation:
+
+- All instances follow one face together without visible separation or tracking jitter.
+- Audio moves the group as a whole; per-instance offsets remain bounded.
+- Pausing audio removes audio-driven motion without breaking face tracking.
+- Single-object mode and canvas fallback still work.
+- Performance remains within the camera frame budget.
+
+Commit milestone: `add multiple face-anchored objects`.
+
+## Step 11: Measure and optimize
 
 **Goal:** Optimize only demonstrated bottlenecks.
 
@@ -282,7 +315,7 @@ Validation:
 
 Commit milestone: `optimize AR Wasm pipeline`.
 
-## Step 11: Final compatibility and documentation pass
+## Step 12: Final compatibility and documentation pass
 
 Test:
 

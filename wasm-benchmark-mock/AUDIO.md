@@ -23,7 +23,8 @@ recording level, frequency content, and playback volume.
 On `TestAsem`, audio-reactive animation is enabled by its checkbox and only
 uses features while the selected track is playing. Pausing, ending, or
 disabling audio reactivity removes the audio-driven offsets; face tracking can
-continue independently.
+continue independently. PCM analysis runs on its own 30 Hz timer rather than
+being coupled to camera detection frames.
 
 The current mappings are intentionally bounded in the Angular scene logic:
 

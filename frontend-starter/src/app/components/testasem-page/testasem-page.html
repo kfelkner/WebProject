@@ -77,11 +77,13 @@
       }
     </div>
     <div class="row">
-      <button type="button" (click)="startCamera()" [disabled]="cameraRunning()">
-        Start camera
+      <button type="button" (click)="startCamera()"
+        [disabled]="cameraRunning() || cameraStarting()">
+        {{ cameraStarting() ? 'Starting camera...' : 'Start camera' }}
       </button>
-      <button type="button" (click)="stopCamera()" [disabled]="!cameraRunning()">
-        Stop camera
+      <button type="button" (click)="stopCamera()"
+        [disabled]="!cameraRunning() && !cameraStarting()">
+        {{ cameraStarting() ? 'Cancel camera start' : 'Stop camera' }}
       </button>
       <button type="button" (click)="toggleFilter()" [disabled]="!cameraRunning()">
         {{ filterEnabled() ? 'Disable negative filter' : 'Enable negative filter' }}

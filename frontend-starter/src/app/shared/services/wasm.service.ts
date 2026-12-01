@@ -35,24 +35,38 @@ type WasmModuleLoader = (url: string) => Promise<WasmModuleFactory>;
 @Injectable({ providedIn: 'root' })
 export class WasmService {
   private module: WasmModule | null = null;
+  private initializationGeneration = 0;
 
   async initialize(width: number, height: number): Promise<void> {
     if (this.module) {
       return;
     }
 
+    const generation = this.initializationGeneration;
     const moduleUrl = '/wasm/pico_wasm.js';
     const loadModule = new Function('url', 'return import(url);') as WasmModuleLoader;
     const imported = await loadModule(moduleUrl);
+    if (generation !== this.initializationGeneration) {
+      return;
+    }
     const module = await imported.default({
       locateFile: (path) => `/wasm/${path}`,
     });
+    if (generation !== this.initializationGeneration) {
+      return;
+    }
     const response = await fetch('/wasm/facefinder');
+    if (generation !== this.initializationGeneration) {
+      return;
+    }
     if (!response.ok) {
       throw new Error(`Could not load facefinder (${response.status})`);
     }
 
     const cascade = new Uint8Array(await response.arrayBuffer());
+    if (generation !== this.initializationGeneration) {
+      return;
+    }
     const cascadePointer = module._malloc(cascade.byteLength);
     if (cascadePointer === 0) {
       throw new Error('Could not allocate cascade memory');
@@ -71,6 +85,7 @@ export class WasmService {
   }
 
   shutdown(): void {
+    this.initializationGeneration += 1;
     this.module?._wasm_shutdown();
     this.module = null;
   }

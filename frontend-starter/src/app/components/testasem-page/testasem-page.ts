@@ -22,15 +22,29 @@ import { TrackService } from '../../shared/services/track.service';
   styleUrl: './testasem-page.css',
 })
 export class TestAsemPageComponent implements OnInit, OnDestroy {
+  private static readonly FACE_DETECTION_FRAME_INTERVAL = 1;
+  private static readonly FACE_MISS_HOLD_DETECTIONS = 30;
+  private static readonly FACE_MISS_RESET_DETECTIONS = 60;
+  private static readonly LANDMARK_FRAME_INTERVAL = 2;
   private readonly wasm = inject(WasmService);
   private readonly webgl = inject(WebglCameraRendererService);
   private readonly faceLandmarker = inject(FaceLandmarkerService);
   private readonly audioWasm = inject(AudioWasmService);
   private readonly trackService = inject(TrackService);
+  private readonly cameraTrackEndedHandler = (): void => {
+    if (!this.cameraRunning() && !this.cameraStarting()) {
+      return;
+    }
+    this.stopCamera();
+    this.status.set('Unavailable');
+    this.error.set('The camera stream ended. Restart the camera to continue.');
+  };
   @ViewChild('cameraVideo') private cameraVideo?: ElementRef<HTMLVideoElement>;
   @ViewChild('cameraOutput') private cameraOutput?: ElementRef<HTMLCanvasElement>;
   @ViewChild('cameraFallback') private cameraFallback?: ElementRef<HTMLCanvasElement>;
   private cameraStream: MediaStream | null = null;
+  private cameraStartRequest = 0;
+  private destroyed = false;
   private cameraFrameRequest: number | null = null;
   private cameraCanvas = document.createElement('canvas');
   private cameraContext: CanvasRenderingContext2D | null = null;
@@ -40,6 +54,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private audioContext: AudioContext | null = null;
   private audioAnalyser: AnalyserNode | null = null;
   private audioSource: MediaElementAudioSourceNode | null = null;
+  private audioAnalysisTimer: number | null = null;
   private audioSamples = new Float32Array(1024);
   private audioReady = false;
   private audioInitializing: Promise<void> | null = null;
@@ -52,6 +67,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   readonly error = signal('');
   readonly faces = signal<WasmFace[]>([]);
   readonly selectedFile = signal('');
+  readonly cameraStarting = signal(false);
   readonly cameraRunning = signal(false);
   readonly filterEnabled = signal(false);
   readonly renderingMode = signal<'webgl' | 'canvas'>('canvas');
@@ -84,8 +100,14 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.loadTracks();
     try {
       await this.wasm.initialize(640, 480);
+      if (this.destroyed) {
+        return;
+      }
       this.status.set('Ready');
     } catch (error) {
+      if (this.destroyed) {
+        return;
+      }
       console.error('[TestAsemPage] Wasm initialization failed', error);
       this.status.set('Unavailable');
       this.error.set(error instanceof Error ? error.message : 'Could not initialize Wasm');
@@ -94,24 +116,40 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
+    this.trackLoadRequest += 1;
+    this.audioElement?.pause();
+    this.audioElement = null;
     this.stopCamera();
+    this.stopAudioAnalysisLoop();
     this.wasm.shutdown();
     this.faceLandmarker.close();
     this.audioWasm.shutdown();
     this.audioReady = false;
     this.audioInitializing = null;
     this.audioSource?.disconnect();
-    this.audioContext?.close();
-    if (this.audioUrl()) {
-      URL.revokeObjectURL(this.audioUrl());
+    this.audioSource = null;
+    const audioContext = this.audioContext;
+    this.audioContext = null;
+    if (audioContext) {
+      void audioContext.close().catch((error: unknown) => {
+        console.error('[TestAsemPage] Audio context shutdown failed', error);
+      });
+    }
+    const audioUrl = this.audioUrl();
+    this.audioUrl.set('');
+    if (audioUrl) {
+      URL.revokeObjectURL(audioUrl);
     }
   }
 
   async startCamera(): Promise<void> {
-    if (this.cameraRunning()) {
+    if (this.cameraRunning() || this.cameraStarting()) {
       return;
     }
 
+    const requestId = ++this.cameraStartRequest;
+    this.cameraStarting.set(true);
     this.error.set('');
     try {
       const video = this.cameraVideo?.nativeElement;
@@ -119,12 +157,26 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         throw new Error('Camera preview is not available');
       }
 
-      this.cameraStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
       });
-      video.srcObject = this.cameraStream;
+      if (requestId !== this.cameraStartRequest) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      this.cameraStream = stream;
+      stream.getTracks().forEach((track) => {
+        track.addEventListener('ended', this.cameraTrackEndedHandler);
+      });
+      video.srcObject = stream;
       await video.play();
+      if (requestId !== this.cameraStartRequest) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
       this.cameraCanvas.width = 640;
       this.cameraCanvas.height = 480;
       this.cameraContext = this.cameraCanvas.getContext('2d', { willReadFrequently: true });
@@ -147,19 +199,31 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       this.status.set('Camera running');
       this.processCameraFrame();
     } catch (error) {
+      if (requestId !== this.cameraStartRequest) {
+        return;
+      }
       this.stopCamera();
       console.error('[TestAsemPage] Camera initialization failed', error);
       this.status.set('Unavailable');
       this.error.set(error instanceof Error ? error.message : 'Could not start the camera');
+    } finally {
+      if (requestId === this.cameraStartRequest) {
+        this.cameraStarting.set(false);
+      }
     }
   }
 
   stopCamera(): void {
+    this.cameraStartRequest += 1;
+    this.cameraStarting.set(false);
     if (this.cameraFrameRequest !== null) {
       cancelAnimationFrame(this.cameraFrameRequest);
       this.cameraFrameRequest = null;
     }
-    this.cameraStream?.getTracks().forEach((track) => track.stop());
+    this.cameraStream?.getTracks().forEach((track) => {
+      track.removeEventListener('ended', this.cameraTrackEndedHandler);
+      track.stop();
+    });
     this.cameraStream = null;
     const video = this.cameraVideo?.nativeElement;
     if (video) {
@@ -168,6 +232,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     }
     this.cameraRunning.set(false);
     this.cameraFrameBusy = false;
+    this.cameraFrameNumber = 0;
+    this.cameraContext = null;
+    this.faces.set([]);
+    this.resetFaceTracking();
+    this.landmarkRoll = 0;
     this.webgl.dispose();
   }
 
@@ -191,9 +260,15 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       try {
         this.status.set('Loading face landmarks');
         await this.faceLandmarker.initialize();
+        if (this.destroyed) {
+          return;
+        }
         this.landmarkTrackingEnabled.set(true);
         this.status.set(this.cameraRunning() ? 'Camera running' : 'Ready');
       } catch (error) {
+        if (this.destroyed) {
+          return;
+        }
         console.error('[TestAsemPage] Face landmark initialization failed', error);
         this.error.set(error instanceof Error ? error.message : 'Could not initialize face landmarks');
         this.landmarkTrackingEnabled.set(false);
@@ -222,7 +297,15 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   }
 
   toggleAudioReactive(): void {
-    this.audioReactiveEnabled.update((enabled) => !enabled);
+    const enabled = !this.audioReactiveEnabled();
+    this.audioReactiveEnabled.set(enabled);
+    if (enabled && this.audioReady && this.isAudioPlaybackActive()) {
+      this.startAudioAnalysisLoop();
+    } else {
+      this.stopAudioAnalysisLoop();
+      this.audioWasm.reset();
+      this.audioFeatures.set(null);
+    }
   }
 
   async processImage(event: Event): Promise<void> {
@@ -300,11 +383,23 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         );
       }
       await this.audioInitializing;
+      if (this.destroyed) {
+        return;
+      }
       this.audioReady = true;
       await this.audioContext.resume();
-      this.audioStatus.set('Audio analysis active');
+      if (this.isAudioPlaybackActive()) {
+        this.startAudioAnalysisLoop();
+        this.audioStatus.set('Audio analysis active');
+      } else {
+        this.stopAudioAnalysisLoop();
+      }
     } catch (error) {
+      if (this.destroyed) {
+        return;
+      }
       console.error('[TestAsemPage] Audio analysis failed', error);
+      this.stopAudioAnalysisLoop();
       this.audioReady = false;
       this.audioInitializing = null;
       this.audioStatus.set('Audio analysis unavailable');
@@ -313,6 +408,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   }
 
   stopAudioAnalysis(): void {
+    this.stopAudioAnalysisLoop();
     this.audioWasm.reset();
     this.audioFeatures.set(null);
     this.audioStatus.set('Track paused');
@@ -320,8 +416,15 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   private loadTracks(): void {
     this.trackService.list(1, 50).subscribe({
-      next: (response) => this.tracks.set(response.items),
+      next: (response) => {
+        if (!this.destroyed) {
+          this.tracks.set(response.items);
+        }
+      },
       error: (error) => {
+        if (this.destroyed) {
+          return;
+        }
         console.error('[TestAsemPage] Track loading failed', error);
         this.audioStatus.set('Could not load tracks');
       },
@@ -330,12 +433,14 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   private loadTrack(track: Track): void {
     const requestId = ++this.trackLoadRequest;
+    this.audioElement?.pause();
+    this.stopAudioAnalysis();
     this.audioWasm.reset();
     this.audioFeatures.set(null);
     this.audioStatus.set('Loading track');
     this.trackService.audio(track.id).subscribe({
       next: (blob) => {
-        if (requestId !== this.trackLoadRequest) {
+        if (this.destroyed || requestId !== this.trackLoadRequest) {
           return;
         }
         if (this.audioUrl()) {
@@ -346,7 +451,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.audioStatus.set('Track ready');
       },
       error: (error) => {
-        if (requestId !== this.trackLoadRequest) {
+        if (this.destroyed || requestId !== this.trackLoadRequest) {
           return;
         }
         console.error('[TestAsemPage] Track loading failed', error);
@@ -397,23 +502,35 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.cameraFrameNumber += 1;
         context.drawImage(video, 0, 0, 640, 480);
         const rgba = context.getImageData(0, 0, 640, 480).data;
-        const grayscale = new Uint8Array(640 * 480);
-        for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
-          grayscale[pixel] = Math.round(
-            rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
-          );
+        let validFaces = this.faces();
+        if (this.cameraFrameNumber % TestAsemPageComponent.FACE_DETECTION_FRAME_INTERVAL === 0) {
+          const grayscale = new Uint8Array(640 * 480);
+          for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
+            grayscale[pixel] = Math.round(
+              rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
+            );
+          }
+          const result = this.wasm.processFrame(grayscale);
+          const candidates = this.filterFaceCandidates(result.faces);
+          validFaces = this.updateFaceTracking(candidates);
+          this.faces.set(validFaces);
         }
-        const result = this.wasm.processFrame(grayscale);
-        const candidates = this.filterFaceCandidates(result.faces);
-        const validFaces = this.updateFaceTracking(candidates);
-        this.processAudioFrame();
-        if (this.landmarkTrackingEnabled() && this.cameraFrameNumber % 3 === 0) {
-          const pose = this.faceLandmarker.detect(video, performance.now());
-          if (pose) {
-            this.landmarkRoll += (pose.roll - this.landmarkRoll) * 0.25;
+        if (
+          this.landmarkTrackingEnabled()
+          && this.cameraFrameNumber % TestAsemPageComponent.LANDMARK_FRAME_INTERVAL === 0
+        ) {
+          try {
+            const pose = this.faceLandmarker.detect(video, performance.now());
+            if (pose) {
+              this.landmarkRoll += (pose.roll - this.landmarkRoll) * 0.35;
+            }
+          } catch (error) {
+            console.error('[TestAsemPage] Landmark detection failed; disabling landmark rotation', error);
+            this.landmarkTrackingEnabled.set(false);
+            this.landmarkRoll = 0;
+            this.error.set('Landmark tracking failed. Face-box tracking remains available.');
           }
         }
-        this.faces.set(validFaces);
         const displayFrame = this.prepareDisplayFrame(rgba, validFaces);
         if (this.renderingMode() === 'webgl') {
           try {
@@ -567,14 +684,18 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     const face = faces[0];
     if (!face) {
       this.missedFaceFrames += 1;
-      if (this.missedFaceFrames <= 15 && this.trackingConfirmed && this.lastTrackedFace) {
+      if (
+        this.missedFaceFrames <= TestAsemPageComponent.FACE_MISS_HOLD_DETECTIONS
+        && this.trackingConfirmed
+        && this.lastTrackedFace
+      ) {
         this.trackedFaceVisible = true;
         return [this.lastTrackedFace];
       }
-      if (this.missedFaceFrames > 15) {
+      if (this.missedFaceFrames > TestAsemPageComponent.FACE_MISS_HOLD_DETECTIONS) {
         this.trackedFaceVisible = false;
       }
-      if (this.missedFaceFrames > 30) {
+      if (this.missedFaceFrames > TestAsemPageComponent.FACE_MISS_RESET_DETECTIONS) {
         this.resetFaceTracking();
       }
       return [];
@@ -694,12 +815,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   }
 
   private processAudioFrame(): void {
-    if (
-      !this.audioReady
-      || !this.audioAnalyser
-      || !this.audioContext
-      || !this.isAudioPlaybackActive()
-    ) {
+    if (!this.audioReady || !this.audioAnalyser || !this.audioContext) {
+      return;
+    }
+    if (!this.isAudioPlaybackActive()) {
+      this.stopAudioAnalysis();
       return;
     }
     this.audioAnalyser.getFloatTimeDomainData(this.audioSamples);
@@ -712,8 +832,25 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       this.audioFeatures.set(features);
     } catch (error) {
       console.error('[TestAsemPage] Audio frame analysis failed', error);
+      this.stopAudioAnalysisLoop();
       this.audioReady = false;
       this.audioStatus.set('Audio analysis unavailable');
+    }
+  }
+
+  private startAudioAnalysisLoop(): void {
+    if (this.audioAnalysisTimer === null && this.isAudioPlaybackActive()) {
+      this.audioAnalysisTimer = window.setInterval(
+        () => this.processAudioFrame(),
+        1000 / 30,
+      );
+    }
+  }
+
+  private stopAudioAnalysisLoop(): void {
+    if (this.audioAnalysisTimer !== null) {
+      window.clearInterval(this.audioAnalysisTimer);
+      this.audioAnalysisTimer = null;
     }
   }
 

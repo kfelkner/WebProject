@@ -31,6 +31,7 @@ type AudioModuleLoader = (url: string) => Promise<AudioModuleFactory>;
 @Injectable({ providedIn: 'root' })
 export class AudioWasmService {
   private module: AudioModule | null = null;
+  private initializationGeneration = 0;
   private outputPointer = 0;
   private inputPointer = 0;
   private inputSize = 0;
@@ -40,11 +41,18 @@ export class AudioWasmService {
       return;
     }
 
+    const generation = this.initializationGeneration;
     const loadModule = new Function('url', 'return import(url);') as AudioModuleLoader;
     const imported = await loadModule('/wasm/audio_wasm.js');
+    if (generation !== this.initializationGeneration) {
+      return;
+    }
     const module = await imported.default({
       locateFile: (path) => `/wasm/${path}`,
     });
+    if (generation !== this.initializationGeneration) {
+      return;
+    }
     if (module._audio_init(sampleRate, fftSize) !== 0) {
       throw new Error(this.readError(module));
     }
@@ -84,6 +92,7 @@ export class AudioWasmService {
   }
 
   shutdown(): void {
+    this.initializationGeneration += 1;
     if (this.module && this.outputPointer) {
       this.module._free(this.outputPointer);
     }

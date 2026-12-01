@@ -13,6 +13,7 @@ export interface FaceLandmarkPose {
 export class FaceLandmarkerService {
   private landmarker: FaceLandmarker | null = null;
   private initializing: Promise<void> | null = null;
+  private initializationGeneration = 0;
 
   async initialize(): Promise<void> {
     if (this.landmarker) {
@@ -22,11 +23,15 @@ export class FaceLandmarkerService {
       return this.initializing;
     }
 
-    this.initializing = this.createLandmarker();
+    const generation = this.initializationGeneration;
+    const initializing = this.createLandmarker(generation);
+    this.initializing = initializing;
     try {
-      await this.initializing;
+      await initializing;
     } finally {
-      this.initializing = null;
+      if (this.initializing === initializing) {
+        this.initializing = null;
+      }
     }
   }
 
@@ -51,13 +56,18 @@ export class FaceLandmarkerService {
   }
 
   close(): void {
+    this.initializationGeneration += 1;
     this.landmarker?.close();
     this.landmarker = null;
+    this.initializing = null;
   }
 
-  private async createLandmarker(): Promise<void> {
+  private async createLandmarker(generation: number): Promise<void> {
     const vision = await FilesetResolver.forVisionTasks('/mediapipe');
-    this.landmarker = await FaceLandmarker.createFromOptions(vision, {
+    if (generation !== this.initializationGeneration) {
+      return;
+    }
+    const landmarker = await FaceLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetPath: '/mediapipe/face_landmarker.task' },
       runningMode: 'VIDEO',
       numFaces: 1,
@@ -65,5 +75,10 @@ export class FaceLandmarkerService {
       minFacePresenceConfidence: 0.7,
       minTrackingConfidence: 0.7,
     });
+    if (generation !== this.initializationGeneration) {
+      landmarker.close();
+      return;
+    }
+    this.landmarker = landmarker;
   }
 }
