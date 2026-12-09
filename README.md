@@ -41,7 +41,9 @@ npm start
 ```
 
 Ouvrir `http://localhost:4200`. Le compte de démonstration est
-`demo@example.com` / `Demo1234!`.
+`demo@example.com` / `Demo1234!`; les champs de connexion restent vides par
+défaut. Les outils de diagnostic, l'image de test et la capture audio sont
+réservés à ce compte, et ne sont pas affichés aux autres utilisateurs.
 
 ## Documents de travail
 

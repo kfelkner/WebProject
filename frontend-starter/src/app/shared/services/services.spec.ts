@@ -62,7 +62,7 @@ describe('HTTP services and authentication', () => {
     const service = TestBed.inject(AuthService);
     const response = {
       token: 'test-token',
-      user: { id: 'user-1', name: 'Test', email: 'test@example.com' },
+      user: { id: 'user-1', name: 'Test', email: 'test@example.com', isDemo: false },
     };
 
     service.login('test@example.com', 'password').subscribe((result) => {

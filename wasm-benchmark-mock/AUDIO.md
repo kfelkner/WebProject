@@ -13,6 +13,17 @@ The native implementation uses a Hann window and radix-2 FFT. The input buffer
 is reused for every block, and the C API reports explicit errors for invalid
 state or block sizes.
 
+The browser creates 1024-sample blocks using the active `AudioContext` sample
+rate and runs analysis on its own 30 Hz timer. RMS is scaled as
+`min(1, rawRms * 2)`. FFT magnitudes are normalized by FFT size, accumulated
+into the documented bands, scaled, and clamped to `0-1`. Onset is the positive
+per-block RMS rise scaled by 16 and clamped. RMS and bands use 0.45 attack /
+0.12 release smoothing; onset uses 0.65 attack / 0.45 release.
+
+The radix-2 FFT is implemented in this project and does not use a third-party
+FFT library. The repository has no root-level project license; the project's
+own redistribution terms still need to be established.
+
 Band values use an 8x stronger display gain than the initial calibration while
 remaining clamped to `0-1`. Typical music may produce values around `0.02-0.2`,
 with a dominant band sometimes reaching `0.1-0.4`. Exact values depend on

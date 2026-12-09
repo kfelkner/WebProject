@@ -14,11 +14,11 @@ export class LoginPageComponent {
 
   readonly error = signal('');
   readonly form = new FormGroup({
-    email: new FormControl('demo@example.com', {
+    email: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.email],
     }),
-    password: new FormControl('Demo1234!', {
+    password: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required],
     }),

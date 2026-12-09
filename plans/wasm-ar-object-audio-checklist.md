@@ -460,6 +460,8 @@ The run recorded 1,546 camera samples (51.5 average FPS); p50 interval implied 5
 
 ## Step 12: Final compatibility and documentation pass
 
+Current progress: object-image uploads are limited to PNG/JPEG files up to 5 MB and 4096 pixels per side, matching the existing cover-art size limit. Browser checks loaded valid PNG and JPEG files. Focused tests cover rejected MIME types, corrupt and oversized files, excessive dimensions, transparent pixels, empty detection, stable first-face selection and loss hold, camera permission denial/removal, WebGL initialization fallback, and lost-context fallback. Diagnostics, test-image processing, audio capture, and raw audio feature values are now shown only to the demo account; login fields are blank by default. Architecture, API, and audio notes document the current pipeline, memory ownership, coordinates, performance profile and limits, feature definitions, and license caveats. Real target-browser/hardware checks, landmark-enabled profiling, formal browser support, and MediaPipe model/project license verification remain.
+
 Test:
 
 - PNG, JPG, invalid, oversized, and transparent assets;

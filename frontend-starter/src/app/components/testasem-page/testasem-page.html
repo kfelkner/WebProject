@@ -59,7 +59,7 @@
         }
       </div>
 
-      @if (performanceSummary(); as summary) {
+      @if (isDemoAccount() && performanceSummary(); as summary) {
         <section class="performance-panel" aria-label="Performance metrics">
           <div class="performance-heading">
             <div>
@@ -198,21 +198,23 @@
             (play)="analyzeAudio(trackAudio)" (pause)="handleAudioStopped(trackAudio)"
             (ended)="handleAudioStopped(trackAudio)"></audio>
           <p class="status-note">{{ audioStatus() }}</p>
-          <button class="button button-secondary capture-button" type="button"
-            (click)="toggleAudioFeatureCapture()">
-            {{ audioFeatureCaptureActive() ? 'Stop and download capture' : 'Capture 10s audio data' }}
-          </button>
-          @if (audioFeatureCaptureStatus()) {
-            <p class="status-note">{{ audioFeatureCaptureStatus() }}</p>
-          }
-          @if (audioFeatures(); as features) {
-            <div class="feature-grid" aria-label="Live audio features">
-              <div><span>RMS</span><strong>{{ features.rms.toFixed(3) }}</strong></div>
-              <div><span>BASS</span><strong>{{ features.bass.toFixed(3) }}</strong></div>
-              <div><span>MID</span><strong>{{ features.mid.toFixed(3) }}</strong></div>
-              <div><span>TREBLE</span><strong>{{ features.treble.toFixed(3) }}</strong></div>
-              <div><span>ONSET</span><strong>{{ features.onset.toFixed(3) }}</strong></div>
-            </div>
+          @if (isDemoAccount()) {
+            <button class="button button-secondary capture-button" type="button"
+              (click)="toggleAudioFeatureCapture()">
+              {{ audioFeatureCaptureActive() ? 'Stop and download capture' : 'Capture 10s audio data' }}
+            </button>
+            @if (audioFeatureCaptureStatus()) {
+              <p class="status-note">{{ audioFeatureCaptureStatus() }}</p>
+            }
+            @if (audioFeatures(); as features) {
+              <div class="feature-grid" aria-label="Live audio features">
+                <div><span>RMS</span><strong>{{ features.rms.toFixed(3) }}</strong></div>
+                <div><span>BASS</span><strong>{{ features.bass.toFixed(3) }}</strong></div>
+                <div><span>MID</span><strong>{{ features.mid.toFixed(3) }}</strong></div>
+                <div><span>TREBLE</span><strong>{{ features.treble.toFixed(3) }}</strong></div>
+                <div><span>ONSET</span><strong>{{ features.onset.toFixed(3) }}</strong></div>
+              </div>
+            }
           }
         } @else {
           <p class="empty-note">Choose a track to unlock beat-reactive movement.</p>
@@ -307,21 +309,23 @@
     <p class="error error-banner" role="alert">{{ error() }}</p>
   }
 
-  <details class="diagnostics-panel">
-    <summary>Diagnostics and test image</summary>
-    <label class="field-label">
-      Test image
-      <input type="file" accept="image/png,image/jpeg" (change)="processImage($event)" />
-    </label>
-    @if (selectedFile()) {
-      <p class="status-note">Processed: {{ selectedFile() }}</p>
-      <p class="status-note">Faces detected: {{ faces().length }}</p>
-      @for (face of faces(); track $index) {
-        <p class="status-note">
-          Face {{ $index + 1 }}: center ({{ face.centerX.toFixed(1) }}, {{ face.centerY.toFixed(1) }}),
-          size {{ face.size.toFixed(1) }}, confidence {{ face.confidence.toFixed(2) }}
-        </p>
+  @if (isDemoAccount()) {
+    <details class="diagnostics-panel">
+      <summary>Diagnostics and test image</summary>
+      <label class="field-label">
+        Test image
+        <input type="file" accept="image/png,image/jpeg" (change)="processImage($event)" />
+      </label>
+      @if (selectedFile()) {
+        <p class="status-note">Processed: {{ selectedFile() }}</p>
+        <p class="status-note">Faces detected: {{ faces().length }}</p>
+        @for (face of faces(); track $index) {
+          <p class="status-note">
+            Face {{ $index + 1 }}: center ({{ face.centerX.toFixed(1) }}, {{ face.centerY.toFixed(1) }}),
+            size {{ face.size.toFixed(1) }}, confidence {{ face.confidence.toFixed(2) }}
+          </p>
+        }
       }
-    }
-  </details>
+    </details>
+  }
 </section>

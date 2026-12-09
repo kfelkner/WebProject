@@ -18,6 +18,15 @@ The browser-facing C-compatible API is implemented in [`wasm_api.cpp`](./wasm_ap
 
 The API uses one grayscale byte per pixel at the detector resolution. It does not expose C++ classes or STL types to JavaScript. Errors are returned as `-1` and can be read with `wasm_last_error()`.
 
+The browser currently initializes Pico at 320×240 (76,800 grayscale bytes)
+while keeping the camera preview at 640×480. The Wasm API module owns the
+fixed-size frame buffer returned by `wasm_frame_buffer()`; JavaScript copies
+each grayscale frame into it and must not free that pointer. Face output is
+copied into a 16-byte record allocated once by `WasmService` and freed during
+shutdown.
+Detector centers and sizes are relative to the 320×240 input; the Angular
+component scales them to preview coordinates.
+
 ## Build
 
 The native API smoke test can be run with:

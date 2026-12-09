@@ -38,10 +38,12 @@ try {
       name: "Demo",
       email: demoEmail,
       password: "Demo1234!",
+      isDemo: true,
     });
     console.log(`[startup] Compte de démonstration créé : ${demoUser.id}`);
   } else {
-    console.log("[startup] Compte de démonstration déjà présent");
+    await User.updateOne({ email: demoEmail }, { $set: { isDemo: true } });
+    console.log("[startup] Compte de démonstration prêt");
   }
 } catch (error) {
   console.error("[startup] Impossible de préparer le compte de démonstration", error);

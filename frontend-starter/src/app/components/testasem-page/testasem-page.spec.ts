@@ -1,16 +1,20 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { signal, WritableSignal } from '@angular/core';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestAsemPageComponent } from './testasem-page';
+import { AuthService } from '../../shared/services/auth.service';
 import { AudioWasmService } from '../../shared/services/audio-wasm.service';
 import { FaceLandmarkerService } from '../../shared/services/face-landmarker.service';
 import { Track } from '../../shared/models/track.model';
+import { User } from '../../shared/models/user.model';
 import { TrackService } from '../../shared/services/track.service';
 import { WasmService } from '../../shared/services/wasm.service';
 import { WebglCameraRendererService } from '../../shared/services/webgl-camera-renderer.service';
 
 describe('TestAsemPageComponent camera lifecycle', () => {
   let fixture: ComponentFixture<TestAsemPageComponent>;
+  let currentUser: WritableSignal<User | null>;
   let getUserMedia: ReturnType<typeof vi.fn>;
   let track: MediaStreamTrack;
   let stream: MediaStream;
@@ -23,10 +27,19 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     initialize: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
     renderVideo: ReturnType<typeof vi.fn>;
+    setObjectImage: ReturnType<typeof vi.fn>;
   };
   let getCanvasContext: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
+    const user: User = {
+      id: 'user-1',
+      name: 'Demo',
+      email: 'demo@example.com',
+      isDemo: true,
+      createdAt: '',
+    };
+    currentUser = signal<User | null>(user);
     wasmMock = {
       initialize: vi.fn(),
       shutdown: vi.fn(),
@@ -36,6 +49,7 @@ describe('TestAsemPageComponent camera lifecycle', () => {
       initialize: vi.fn(),
       dispose: vi.fn(),
       renderVideo: vi.fn(() => ({ textureUploadMs: 1, drawSubmissionMs: 1 })),
+      setObjectImage: vi.fn(),
     };
     track = {
       stop: vi.fn(),
@@ -60,6 +74,10 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     await TestBed.configureTestingModule({
       imports: [TestAsemPageComponent],
       providers: [
+        {
+          provide: AuthService,
+          useValue: { currentUser, profile: vi.fn(() => of(user)) },
+        },
         { provide: WasmService, useValue: wasmMock },
         {
           provide: WebglCameraRendererService,
@@ -107,6 +125,53 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     TestBed.resetTestingModule();
   });
 
+  it('shows diagnostics and capture tools only for the demo account', () => {
+    const component = fixture.componentInstance;
+    component.audioUrl.set('blob:demo-track');
+    component.audioFeatures.set({ rms: 0.1, bass: 0.2, mid: 0.3, treble: 0.4, onset: 0.5 });
+    component.performanceSummary.set({
+      captureDurationMs: 30_000,
+      cameraSampleCount: 1,
+      audioSampleCount: 1,
+      landmarkSampleCount: 1,
+      landmarkDelegate: 'GPU',
+      medianFps: 60,
+      averageFps: 50,
+      meets30FpsBudget: true,
+      meets60FpsBudget: true,
+      metrics: [],
+    });
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    currentUser.set({
+      id: 'user-1',
+      name: 'Test User',
+      email: 'user@example.com',
+      isDemo: false,
+      createdAt: '',
+    });
+    fixture.detectChanges();
+    expect(root.querySelector('.diagnostics-panel')).toBeNull();
+    expect(root.querySelector('.performance-panel')).toBeNull();
+    expect(root.querySelector('.capture-button')).toBeNull();
+    expect(root.querySelector('.feature-grid')).toBeNull();
+
+    currentUser.set({
+      id: 'demo-user',
+      name: 'Demo',
+      email: 'demo@example.com',
+      isDemo: true,
+      createdAt: '',
+    });
+    fixture.detectChanges();
+
+    expect(root.querySelector('.diagnostics-panel')).not.toBeNull();
+    expect(root.querySelector('.performance-panel')).not.toBeNull();
+    expect(root.querySelector('.capture-button')).not.toBeNull();
+    expect(root.querySelector('.feature-grid')).not.toBeNull();
+  });
+
   it('releases the stream and frame callback when camera stops', async () => {
     const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
     vi.spyOn(video, 'play').mockResolvedValue();
@@ -137,6 +202,99 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(track.stop).toHaveBeenCalledOnce();
     expect(fixture.componentInstance.cameraRunning()).toBe(false);
     expect(fixture.componentInstance.cameraStarting()).toBe(false);
+  });
+
+  it('reports camera permission failures without leaving startup active', async () => {
+    const component = fixture.componentInstance;
+    getUserMedia.mockRejectedValue(new Error('Permission denied'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await component.startCamera();
+
+    expect(component.cameraRunning()).toBe(false);
+    expect(component.cameraStarting()).toBe(false);
+    expect(component.status()).toBe('Unavailable');
+    expect(component.error()).toBe('Permission denied');
+  });
+
+  it('stops rendering and reports an externally ended camera track', async () => {
+    const component = fixture.componentInstance;
+    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    vi.spyOn(video, 'play').mockResolvedValue();
+
+    await component.startCamera();
+    component['cameraTrackEndedHandler']();
+
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(component.cameraRunning()).toBe(false);
+    expect(component.status()).toBe('Unavailable');
+    expect(component.error()).toContain('camera stream ended');
+  });
+
+  it('keeps the 2D renderer available when WebGL initialization fails', async () => {
+    const component = fixture.componentInstance;
+    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    vi.spyOn(video, 'play').mockResolvedValue();
+    webglMock.initialize.mockImplementation(() => {
+      throw new Error('WebGL2 is not available');
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await component.startCamera();
+
+    expect(component.cameraRunning()).toBe(true);
+    expect(component.renderingMode()).toBe('canvas');
+    component.stopCamera();
+  });
+
+  it('switches to the 2D renderer when WebGL rendering reports a lost context', async () => {
+    const component = fixture.componentInstance;
+    const cameraContext = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => ({
+        data: new Uint8ClampedArray(640 * 480 * 4),
+      })),
+    };
+    const picoContext = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => ({
+        data: new Uint8ClampedArray(320 * 240 * 4),
+      })),
+    };
+    const fallbackContext = {
+      createImageData: vi.fn(() => ({
+        data: new Uint8ClampedArray(640 * 480 * 4),
+      })),
+      putImageData: vi.fn(),
+      save: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      restore: vi.fn(),
+    };
+    getCanvasContext.mockReset()
+      .mockReturnValueOnce(cameraContext as unknown as CanvasRenderingContext2D)
+      .mockReturnValueOnce(picoContext as unknown as CanvasRenderingContext2D)
+      .mockReturnValueOnce(fallbackContext as unknown as CanvasRenderingContext2D);
+    webglMock.renderVideo.mockImplementation(() => {
+      throw new Error('WebGL context is lost');
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    Object.defineProperty(video, 'readyState', {
+      configurable: true,
+      value: HTMLMediaElement.HAVE_CURRENT_DATA,
+    });
+    vi.spyOn(video, 'play').mockResolvedValue();
+
+    await component.startCamera();
+
+    expect(component.renderingMode()).toBe('canvas');
+    expect(cameraContext.getImageData).toHaveBeenCalledWith(0, 0, 640, 480);
+    expect(fallbackContext.putImageData).toHaveBeenCalledOnce();
+    component.stopCamera();
   });
 
   it('initializes Pico at 320x240 and scales its detections to camera coordinates', () => {
@@ -196,6 +354,108 @@ describe('TestAsemPageComponent camera lifecycle', () => {
       expect.any(Number),
     );
     component.stopCamera();
+  });
+
+  it('rejects object image formats outside PNG and JPEG', async () => {
+    const component = fixture.componentInstance;
+    const input = document.createElement('input');
+    const file = new File(['image'], 'object.gif', { type: 'image/gif' });
+    Object.defineProperty(input, 'files', { value: [file] });
+
+    await component.processObjectImage({ target: input } as unknown as Event);
+
+    expect(component.error()).toBe('Please select a PNG or JPG image for the object');
+    expect(webglMock.setObjectImage).not.toHaveBeenCalled();
+  });
+
+  it('rejects object images over 5 MB before decoding', async () => {
+    const component = fixture.componentInstance;
+    const input = document.createElement('input');
+    const file = new File(
+      [new Uint8Array(5 * 1024 * 1024 + 1)],
+      'large.png',
+      { type: 'image/png' },
+    );
+    Object.defineProperty(input, 'files', { value: [file] });
+
+    await component.processObjectImage({ target: input } as unknown as Event);
+
+    expect(component.error()).toBe('The image must be no larger than 5 MB.');
+    expect(webglMock.setObjectImage).not.toHaveBeenCalled();
+  });
+
+  it('rejects object image dimensions beyond the supported texture edge', async () => {
+    const component = fixture.componentInstance;
+
+    await expect(component['prepareObjectImage']({
+      naturalWidth: 4097,
+      naturalHeight: 1000,
+    } as HTMLImageElement)).rejects.toThrow(
+      'Image dimensions must be between 1 and 4096 pixels per side.',
+    );
+  });
+
+  it('reports an error when a PNG file cannot be decoded', async () => {
+    const component = fixture.componentInstance;
+    const input = document.createElement('input');
+    const file = new File(['not a PNG'], 'corrupt.png', { type: 'image/png' });
+    const revokeObjectURL = vi.fn();
+    class BrokenImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      set src(_value: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    Object.defineProperty(input, 'files', { value: [file] });
+    vi.stubGlobal('Image', BrokenImage);
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn(() => 'blob:corrupt'),
+      revokeObjectURL,
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await component.processObjectImage({ target: input } as unknown as Event);
+
+    expect(component.error()).toBe('Could not decode the selected image');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:corrupt');
+    expect(webglMock.setObjectImage).not.toHaveBeenCalled();
+  });
+
+  it('preserves transparent pixels when preparing an object image', async () => {
+    const component = fixture.componentInstance;
+    const pixels = {
+      data: new Uint8ClampedArray([100, 120, 140, 0]),
+    };
+    const context = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => pixels),
+      putImageData: vi.fn(),
+    };
+    class ImmediateImage {
+      naturalWidth = 1;
+      naturalHeight = 1;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    getCanvasContext.mockReset()
+      .mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal('Image', ImmediateImage);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValue('data:image/png;base64,test');
+
+    await component['prepareObjectImage']({
+      naturalWidth: 1,
+      naturalHeight: 1,
+    } as HTMLImageElement);
+
+    expect(context.putImageData).toHaveBeenCalledWith(pixels, 0, 0);
+    expect(pixels.data[3]).toBe(0);
   });
 
   it('reports camera percentiles and the measured frame budgets', () => {
@@ -442,6 +702,37 @@ describe('TestAsemPageComponent camera lifecycle', () => {
 
     expect(component['updateFaceTracking']([])).toEqual([]);
     expect(component['trackedFaceVisible']).toBe(false);
+  });
+
+  it('does not confirm or display a face when detection is empty', () => {
+    const component = fixture.componentInstance;
+    component.faceTrackingEnabled.set(true);
+
+    expect(component['updateFaceTracking']([])).toEqual([]);
+    expect(component['trackingConfirmed']).toBe(false);
+    expect(component['trackedFaceVisible']).toBe(false);
+  });
+
+  it('locks tracking to the first face after three consistent detections', () => {
+    const component = fixture.componentInstance;
+    const firstFace = {
+      centerX: 220,
+      centerY: 210,
+      size: 130,
+      confidence: 0.9,
+    };
+    const secondFace = {
+      centerX: 430,
+      centerY: 215,
+      size: 125,
+      confidence: 0.95,
+    };
+    component.faceTrackingEnabled.set(true);
+
+    expect(component['updateFaceTracking']([firstFace, secondFace])).toEqual([]);
+    expect(component['updateFaceTracking']([firstFace, secondFace])).toEqual([]);
+    expect(component['updateFaceTracking']([firstFace, secondFace])).toEqual([firstFace]);
+    expect(component['lastTrackedFace']).toBe(firstFace);
   });
 
   it('uses a fresh landmark face as the anchor only when both tracking options are enabled', () => {

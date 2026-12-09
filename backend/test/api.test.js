@@ -46,6 +46,8 @@ test("schémas Mongoose et relation", () => {
   });
 
   assert.equal(u.email, "test@example.com");
+  assert.equal(u.isDemo, false);
+  assert.equal(u.toPublic().isDemo, false);
   const t = new Track({
     ownerId: new mongoose.Types.ObjectId(),
     title: "Blues",

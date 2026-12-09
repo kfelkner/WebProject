@@ -202,6 +202,9 @@ export class WebglCameraRendererService {
     if (!context || !program || !texture || !positionBuffer || !canvas) {
       throw new Error('WebGL camera renderer is not initialized');
     }
+    if (context.isContextLost()) {
+      throw new Error('WebGL context is lost');
+    }
 
     canvas.width = width;
     canvas.height = height;

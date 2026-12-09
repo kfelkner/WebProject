@@ -24,6 +24,7 @@ import {
   AudioProcessTimings,
   AudioWasmService,
 } from '../../shared/services/audio-wasm.service';
+import { AuthService } from '../../shared/services/auth.service';
 import { Track } from '../../shared/models/track.model';
 import { TrackService } from '../../shared/services/track.service';
 
@@ -87,6 +88,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private static readonly CAMERA_HEIGHT = 480;
   private static readonly PICO_INPUT_WIDTH = 320;
   private static readonly PICO_INPUT_HEIGHT = 240;
+  private static readonly MAX_OBJECT_IMAGE_SIZE = 5 * 1024 * 1024;
+  private static readonly MAX_OBJECT_IMAGE_EDGE = 4096;
   private static readonly OBJECT_INSTANCE_COUNT = 3;
   private static readonly OBJECT_RING_PHASE = (Math.PI * 2) / TestAsemPageComponent.OBJECT_INSTANCE_COUNT;
   private static readonly FACE_DETECTION_FRAME_INTERVAL = 1;
@@ -109,6 +112,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private static readonly PERFORMANCE_CAPTURE_DURATION_MS = 30_000;
   private static readonly PERFORMANCE_SAMPLE_LIMIT = 4096;
   private static readonly PERFORMANCE_UPDATE_INTERVAL = 30;
+  private readonly auth = inject(AuthService);
   private readonly wasm = inject(WasmService);
   private readonly webgl = inject(WebglCameraRendererService);
   private readonly faceLandmarker = inject(FaceLandmarkerService);
@@ -209,6 +213,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     () => this.tracks().find((track) => track.id === this.selectedTrackId()) ?? null,
   );
   readonly trackCoverUrl = signal('');
+  readonly isDemoAccount = computed(() => this.auth.currentUser()?.isDemo ?? false);
   readonly audioFeatures = signal<AudioFeatures | null>(null);
   readonly laserMotion = computed(() => this.audioMotion(this.audioFeatures(), performance.now()));
   readonly laserIntensity = computed(() => this.laserMotion().pulse);
@@ -235,6 +240,11 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     this.loadTracks();
+    if (!this.auth.currentUser()) {
+      this.auth.profile().subscribe({
+        error: (error) => console.error('[TestAsemPage] Account access lookup failed', error),
+      });
+    }
     try {
       await this.wasm.initialize(
         TestAsemPageComponent.PICO_INPUT_WIDTH,
@@ -525,8 +535,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (!file.type.startsWith('image/')) {
+    if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
       this.error.set('Please select a PNG or JPG image for the object');
+      return;
+    }
+    if (file.size > TestAsemPageComponent.MAX_OBJECT_IMAGE_SIZE) {
+      this.error.set('The image must be no larger than 5 MB.');
       return;
     }
 
@@ -1389,6 +1403,15 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   }
 
   private async prepareObjectImage(image: HTMLImageElement): Promise<HTMLImageElement> {
+    if (
+      image.naturalWidth <= 0
+      || image.naturalHeight <= 0
+      || image.naturalWidth > TestAsemPageComponent.MAX_OBJECT_IMAGE_EDGE
+      || image.naturalHeight > TestAsemPageComponent.MAX_OBJECT_IMAGE_EDGE
+    ) {
+      throw new Error('Image dimensions must be between 1 and 4096 pixels per side.');
+    }
+
     const canvas = document.createElement('canvas');
     canvas.width = image.naturalWidth;
     canvas.height = image.naturalHeight;
