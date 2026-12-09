@@ -41,6 +41,9 @@ describe('LoginPageComponent', () => {
 
     expect(email.value).toBe('');
     expect(password.value).toBe('');
-
+    expect(fixture.componentInstance.registrationAvailable).toBe(true);
+    expect(
+      fixture.nativeElement.querySelector('a[routerLink="/register"]'),
+    ).not.toBeNull();
   });
 });

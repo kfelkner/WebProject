@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { createApp } from "./app.js";
 import { User } from "./models/User.js";
@@ -5,10 +6,19 @@ import { User } from "./models/User.js";
 // Le port et l'URI viennent de l'environnement du backend, jamais d'Angular.
 const port = process.env.PORT || 3000;
 const uri = process.env.MONGODB_URI;
+const isProduction = process.env.NODE_ENV === "production";
+const demoPassword =
+  process.env.DEMO_PASSWORD || (isProduction ? "" : "Demo1234!");
 
 if (!uri) {
   const error = new Error("MONGODB_URI manque dans backend/.env");
   console.error("[startup] Configuration MongoDB absente", error);
+  throw error;
+}
+
+if (!demoPassword) {
+  const error = new Error("DEMO_PASSWORD doit être défini en production.");
+  console.error("[startup] Mot de passe de démonstration absent en production", error);
   throw error;
 }
 
@@ -31,18 +41,22 @@ try {
 try {
   // Le compte de démonstration facilite les premiers tests des étudiants.
   const demoEmail = "demo@example.com";
-  const demoExists = await User.exists({ email: demoEmail });
+  const demoUser = await User.findOne({ email: demoEmail }).select("+passwordHash");
 
-  if (!demoExists) {
-    const demoUser = await User.create({
+  if (!demoUser) {
+    const newDemoUser = await User.create({
       name: "Demo",
       email: demoEmail,
-      password: "Demo1234!",
+      password: demoPassword,
       isDemo: true,
     });
-    console.log(`[startup] Compte de démonstration créé : ${demoUser.id}`);
+    console.log(`[startup] Compte de démonstration créé : ${newDemoUser.id}`);
   } else {
-    await User.updateOne({ email: demoEmail }, { $set: { isDemo: true } });
+    if (!(await demoUser.verifyPassword(demoPassword))) {
+      demoUser.passwordHash = await bcrypt.hash(demoPassword, 10);
+    }
+    demoUser.isDemo = true;
+    await demoUser.save();
     console.log("[startup] Compte de démonstration prêt");
   }
 } catch (error) {

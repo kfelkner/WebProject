@@ -57,7 +57,11 @@ npm start
 
 Ouvrez `http://localhost:3000/api/health`. Ca doit afficher {"status":"ok"}, ce qui prouve que le back-end nodeJS répond. Ca ne prouve pas que la connexion à la base de données s'est bien passée et que les données ont bien été créées.
 
-Normalement, le backend crée automatiquement le compte `demo@example.com` / `Demo1234!`. 
+En développement, le backend crée automatiquement le compte
+`demo@example.com` / `Demo1234!`. Ce mot de passe est réservé aux essais locaux.
+Pour l'évaluation publiée, configurer `DEMO_PASSWORD` et `JWT_SECRET` dans
+l'environnement privé de l'hébergement et communiquer le mot de passe au
+professeur par un canal privé.
 
 Retournez sur la page web de mongodb.com et cliquez le bouton "browse collections" qui est dans l'affichage du cluster. Ca doit vous mener vers un écran ou sur la gauche vous pouvez ouvrir le contenu de "cluster0", et vous devriez voir dans la liste qui s'affiche en dessous plusieurs bases de données dont guitar-practice-cloud. Si vous l'ouvre vous verrez à l'intérieur deux collections : tracks et users. Ce sont l'équivalent des tables dans une BD relationnelle. Cliquez sur "users" et vous devriez voir un user qui a été créé par défaut, qui a pour nom "demo". Vous pourrez voir son nom en clair dans le code source du back-end (fichier server.js)
 

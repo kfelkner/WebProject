@@ -484,31 +484,32 @@ Document:
 
 Commit milestone: `document AR upgrade validation`.
 
-## Step 13: Publish with persistent user uploads
+## Step 13: Publish for professor verification
 
-**Goal:** Deploy the site so users can securely upload and play their own tracks.
+**Goal:** Deploy a login-restricted evaluation copy, not a public user product.
 
 Implementation:
 
-- choose frontend, API, database, and media-storage hosting that fits the project's budget and school constraints;
-- replace reliance on local or ephemeral API disk for production audio and cover files with persistent storage;
-- keep uploaded media private and enforce authenticated ownership for listing, playback, covers, and deletion;
-- set and document per-file size, duration, and per-user storage limits;
-- define cleanup for failed uploads, deletion, retention, and backups;
-- configure production secrets, HTTPS, CORS, health checks, and error monitoring;
-- verify that the published Angular app loads the camera, Wasm, model, and API assets from production paths;
-- document users' responsibility for having rights to the music they upload.
+- choose frontend, API, database, and media hosting that fit the school's constraints;
+- configure `NODE_ENV=production`, `JWT_SECRET`, `MONGODB_URI`, and `DEMO_PASSWORD` using the host's private environment/secret settings;
+- keep public registration disabled in the production API and omit the registration route from the production frontend build;
+- share the demo email and deployment-specific password with the professor through a private channel, not repository files or public pages;
+- keep the demo account and its diagnostic tools available to the professor; do not expose test controls to other accounts;
+- use HTTPS, which is required for browser camera access outside localhost;
+- confirm that the hosted app resolves its API, Wasm, Pico cascade, and MediaPipe model assets at production paths;
+- decide whether evaluation uploads need persistence; avoid building general-purpose user storage, quotas, retention, and backup systems unless the evaluation requires them;
+- retain third-party license notices for Pico, MediaPipe/model assets, and other bundled dependencies. A project-wide license is not required for this professor-only evaluation.
 
 Validation:
 
-- a production-like deployment supports registration, sign-in, and upload of audio with cover art;
-- uploads remain available after an API restart or redeployment;
-- a second account cannot list, play, retrieve covers for, or delete another user's tracks;
-- deleting a track removes its metadata and stored media;
-- configured limits and upload failures produce clear user-facing feedback;
-- HTTPS, backups, health checks, and secret configuration are verified before public release.
+- anonymous visitors see the login page; production registration UI is absent and `POST /api/auth/register` returns `403`;
+- startup fails clearly if production `JWT_SECRET` or `DEMO_PASSWORD` is missing;
+- the professor can sign in with privately shared credentials and sees the demo-only tools;
+- non-demo accounts cannot see demo tools, and protected tracks remain unavailable without authentication;
+- HTTPS camera access, the Wasm detector, model assets, and the main audio workflow work on the evaluation host;
+- if uploaded tracks are expected to survive restarts, verify that the selected storage actually persists them.
 
-Commit milestone: `deploy persistent private user uploads`.
+Commit milestone: `publish professor-only evaluation`.
 
 ## Recommended execution rule
 

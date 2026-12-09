@@ -24,7 +24,15 @@ try {
 }
 
 // Ce secret reste côté serveur. Il ne doit jamais être copié dans Angular.
-const SECRET = process.env.JWT_SECRET || "tp1-development-secret";
+const isProduction = process.env.NODE_ENV === "production";
+const SECRET =
+  process.env.JWT_SECRET || (isProduction ? "" : "tp1-development-secret");
+
+if (!SECRET) {
+  const error = new Error("JWT_SECRET doit être défini en production.");
+  console.error("[startup] Secret JWT absent en production", error);
+  throw error;
+}
 
 // La taille maximale d'un fichier audio est de 25 Mo. Les fichiers plus gros
 // sont refusés par Multer avant d'être écrits sur le disque.
@@ -173,6 +181,15 @@ export function createApp() {
    */
   app.post("/api/auth/register", async (req, res, next) => {
     try {
+      if (process.env.NODE_ENV === "production") {
+        console.warn(
+          "[auth] Inscription refusée : inscriptions désactivées en production",
+        );
+        return res.status(403).json({
+          message: "Les inscriptions sont désactivées en production",
+        });
+      }
+
       const { name, email, password } = req.body || {};
       console.log(`[auth] Tentative d'inscription pour ${email || "email absent"}`);
 

@@ -1,3 +1,4 @@
+import { isDevMode } from '@angular/core';
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard } from './shared/guards/auth.guard';
 import { LoginPageComponent } from './components/login-page/login-page';
@@ -9,7 +10,7 @@ import { TracksPageComponent } from './components/tracks-page/tracks-page';
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'login' },
   { path: 'login', component: LoginPageComponent, canActivate: [guestGuard] },
-  { path: 'register', component: RegisterPageComponent },
+  ...(isDevMode() ? [{ path: 'register', component: RegisterPageComponent }] : []),
   { path: 'profile', component: ProfilePageComponent, canActivate: [authGuard] },
   { path: 'tracks', component: TracksPageComponent, canActivate: [authGuard] },
   { path: 'testasem', component: TestAsemPageComponent, canActivate: [authGuard] },

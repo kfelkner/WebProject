@@ -7,7 +7,7 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 | Méthode | Route | Requête | Réponse principale |
 |---|---|---|---|
 | GET | `/health` | - | `{ "status": "ok" }` |
-| POST | `/auth/register` | `{name,email,password}` | `201 {token,user}` |
+| POST | `/auth/register` | Non authentifiée ; JSON `{name,email,password}` | Développement : `201 {token,user}` ; production : `403` |
 | POST | `/auth/login` | `{email,password}` | `200 {token,user}` |
 | GET | `/users/me` | JWT | `200 User` |
 | PUT | `/users/me` | `{name}` + JWT | `200 User` |
@@ -23,4 +23,5 @@ compatible avec la pagination serveur. Le champ `cover` est optionnel et accepte
 JPEG, PNG ou WebP jusqu’à 5 Mo. Formats audio acceptés : MP3, WAV, OGG et M4A,
 25 Mo maximum.
 
-Erreurs courantes : `400` validation, `401` authentification, `404` ressource, `409` email déjà utilisé.
+Erreurs courantes : `400` validation, `401` authentification, `403` inscription
+désactivée en production, `404` ressource, `409` email déjà utilisé.

@@ -232,9 +232,9 @@ WebAssembly SIMD, WebGL, and the optional landmark worker path.
   model cards each state Apache License 2.0. Preserve the relevant notices
   when redistributing the model bundle.
 - The radix-2 FFT in [`audio_core.cpp`](./audio_core.cpp) is implemented in this
-  project; it does not depend on a third-party FFT library. The repository has
-  no root-level project license, so the project's own redistribution terms
-  still need to be established.
+  project; it does not depend on a third-party FFT library. A project-wide
+  license is not needed for the professor-only evaluation; preserve the
+  third-party notices listed here.
 - `stb_image` is used only by native benchmark fixture decoding, not by the
   browser runtime. Follow the notice and terms in its vendored
   [`README.md`](./third_party/stb/README.md).

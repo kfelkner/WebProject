@@ -40,10 +40,16 @@ npm install
 npm start
 ```
 
-Ouvrir `http://localhost:4200`. Le compte de démonstration est
-`demo@example.com` / `Demo1234!`; les champs de connexion restent vides par
+Ouvrir `http://localhost:4200`. En développement, le compte de démonstration
+est `demo@example.com` / `Demo1234!`; les champs de connexion restent vides par
 défaut. Les outils de diagnostic, l'image de test et la capture audio sont
 réservés à ce compte, et ne sont pas affichés aux autres utilisateurs.
+
+Pour une publication destinée au professeur, définir `NODE_ENV=production`,
+`JWT_SECRET` et `DEMO_PASSWORD` dans la configuration privée de l'hébergement.
+L'inscription publique est alors désactivée côté API et absente du build
+frontend. Communiquer le mot de passe de démonstration au professeur par un
+canal privé, jamais dans le dépôt.
 
 ## Documents de travail
 

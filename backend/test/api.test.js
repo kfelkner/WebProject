@@ -38,6 +38,25 @@ test("refuse un upload sans JWT avant le traitement du fichier", async () => {
   assert.equal(r.status, 401);
 });
 
+test("désactive les inscriptions en production", async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+
+  try {
+    const r = await fetch(base + "/api/auth/register", { method: "POST" });
+    assert.equal(r.status, 403);
+    assert.deepEqual(await r.json(), {
+      message: "Les inscriptions sont désactivées en production",
+    });
+  } finally {
+    if (previousNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = previousNodeEnv;
+    }
+  }
+});
+
 test("schémas Mongoose et relation", () => {
   const u = new User({
     name: "Test",

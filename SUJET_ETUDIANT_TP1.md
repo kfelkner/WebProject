@@ -20,7 +20,9 @@ Tester également `frontend-starter` avec le backend lancé. Vérifier la cible 
 
 Dans un nouveau terminal (conseil : utilisez Git Bash comme shell dans le terminal), testez le projet frontend Angular proposé. Le fichier `proxy.conf.json` se trouve à la racine du projet frontend ; sa propriété `target` contient normalement `http://localhost:3000`. Si le backend est lancé sur un autre port, adaptez cette valeur.
 
-Compte de démonstration : `demo@example.com` / `Demo1234!`.
+Compte de démonstration local : `demo@example.com` / `Demo1234!`. Ces identifiants
+ne sont pas ceux de l'évaluation publiée ; le mot de passe de cette dernière
+doit être partagé au professeur par un canal privé.
 
 Connectez-vous et uploadez quelques fichiers audio, par exemple les `.mp3` disponibles dans `frontend-starter/fichiers-audio-de-test`. Vérifiez les requêtes dans les DevTools, onglet Network, filtre XHR/fetch. Où se trouvent les traces du backend et comment les voir ?
 

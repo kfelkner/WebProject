@@ -28,7 +28,7 @@
     @if (!auth.token() && error()) {
       <p class="auth-error" role="alert">{{ error() }}</p>
     }
-    @if (!auth.token()) {
+    @if (!auth.token() && registrationAvailable) {
       <p class="auth-switch">New here? <a routerLink="/register">Create an account</a></p>
     }
   </div>
