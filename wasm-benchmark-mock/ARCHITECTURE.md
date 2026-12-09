@@ -191,6 +191,18 @@ while the p95 frame interval was 16.8 ms. One roughly one-second scheduling
 gap reduced the average. This run did not enable audio or landmark inference,
 so it is not a full-feature workload benchmark.
 
+A second 30-second profile enabled head rotation and used the GPU landmark
+backend. It recorded 1,799 camera samples and 442 landmark samples, with no
+audio. Average throughput was 60.0 FPS and median-interval throughput was
+59.9 FPS. P95 total frame processing was 11.8 ms (the displayed 30 and 60 FPS
+processing budgets passed); p95 frame interval was 16.8 ms, slightly above the
+ideal 16.7 ms. Landmark inference p95 was 24.6 ms and worker round-trip p95 was
+36.6 ms; their maxima were 555.0 ms and 582.4 ms respectively. The browser
+reported Windows 10 x64, VS Code Electron 43.8.13 / Chromium 150.0.7871.250,
+12 logical cores, and 16 GB device memory. One face was seen early in the run;
+the final snapshot showed none, so continuous face presence was not established.
+No camera frames were saved.
+
 Pico's 64-pixel minimum face size applies to the 320×240 detector image, which
 is approximately 128 pixels at the 640×480 preview size. Smaller or distant
 faces may therefore be missed. The project does not yet define a formal browser
@@ -207,9 +219,18 @@ WebAssembly SIMD, WebGL, and the optional landmark worker path.
   Apache-2.0 in its package metadata. This SDK license does not by itself
   establish the license for the separate
   [`face_landmarker.task`](../frontend-starter/public/mediapipe/face_landmarker.task)
-  model bundle. The repository currently has no model-specific license or
-  source record; verify its upstream terms and record the source/version before
-  redistribution. See the [official Face Landmarker guide](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker).
+  model bundle. The bundled 3,758,596-byte file matches Google's official
+  Face Landmarker float16 v1 artifact at
+  [`face_landmarker/float16/1`](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)
+  (SHA-256
+  `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`).
+  Google's [Face Landmarker guide](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker)
+  identifies the included detector, landmark, and blendshape models. Their
+  Google-hosted [BlazeFace](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Short%20Range).pdf),
+  [Face Mesh V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf),
+  and [Blendshape V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf)
+  model cards each state Apache License 2.0. Preserve the relevant notices
+  when redistributing the model bundle.
 - The radix-2 FFT in [`audio_core.cpp`](./audio_core.cpp) is implemented in this
   project; it does not depend on a third-party FFT library. The repository has
   no root-level project license, so the project's own redistribution terms
