@@ -1,89 +1,123 @@
-import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FaceLandmarkerService } from './face-landmarker.service';
 
-const mediaPipeMocks = vi.hoisted(() => ({
-  createFromOptions: vi.fn(),
-  forVisionTasks: vi.fn(),
-}));
+class FakeWorker {
+  static instances: FakeWorker[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  postedMessages: unknown[] = [];
+  postMessage = vi.fn((message: unknown) => this.postedMessages.push(message));
+  terminate = vi.fn();
 
-vi.mock('@mediapipe/tasks-vision', () => ({
-  FaceLandmarker: { createFromOptions: mediaPipeMocks.createFromOptions },
-  FilesetResolver: { forVisionTasks: mediaPipeMocks.forVisionTasks },
-}));
+  constructor() {
+    FakeWorker.instances.push(this);
+  }
+
+  emit(data: unknown): void {
+    this.onmessage?.({ data } as MessageEvent);
+  }
+}
 
 describe('FaceLandmarkerService', () => {
   beforeEach(() => {
-    mediaPipeMocks.forVisionTasks.mockResolvedValue({});
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      {} as CanvasRenderingContext2D,
-    );
+    FakeWorker.instances = [];
+    vi.stubGlobal('Worker', FakeWorker);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it('initializes with the GPU delegate when available', async () => {
-    const landmarker = { close: vi.fn() };
-    mediaPipeMocks.createFromOptions.mockResolvedValue(landmarker);
+  it('initializes the worker and records its active delegate', async () => {
     const service = new FaceLandmarkerService();
 
-    await service.initialize();
+    const initialized = service.initialize();
+    const worker = FakeWorker.instances[0];
+    expect(worker?.postedMessages).toEqual([{ type: 'initialize' }]);
+    worker?.emit({ type: 'ready', delegate: 'GPU' });
+    await initialized;
 
-    expect(mediaPipeMocks.createFromOptions).toHaveBeenCalledWith(
-      {},
-      expect.objectContaining({
-        baseOptions: expect.objectContaining({ delegate: 'GPU' }),
-      }),
-    );
     expect(service.getDelegate()).toBe('GPU');
     service.close();
   });
 
-  it('logs GPU initialization failure and retries with the CPU delegate', async () => {
-    const landmarker = { close: vi.fn() };
-    mediaPipeMocks.createFromOptions
-      .mockRejectedValueOnce(new Error('GPU unavailable'))
-      .mockResolvedValueOnce(landmarker);
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('surfaces worker initialization errors', async () => {
     const service = new FaceLandmarkerService();
+    const initialized = service.initialize();
+    const worker = FakeWorker.instances[0];
+    worker?.emit({
+      type: 'error',
+      phase: 'initialization',
+      message: 'No compatible delegate',
+    });
 
-    await service.initialize();
-
-    expect(mediaPipeMocks.createFromOptions).toHaveBeenNthCalledWith(
-      2,
-      {},
-      expect.objectContaining({
-        baseOptions: expect.objectContaining({ delegate: 'CPU' }),
-      }),
-    );
-    expect(warning).toHaveBeenCalledOnce();
-    expect(service.getDelegate()).toBe('CPU');
+    await expect(initialized).rejects.toThrow('No compatible delegate');
+    expect(worker?.terminate).toHaveBeenCalledOnce();
     service.close();
   });
 
-  it('runs detection from the reusable 320x240 input canvas', () => {
+  it('transfers camera frames to the worker and returns asynchronous poses and timings', async () => {
     const service = new FaceLandmarkerService();
-    const canvas = { width: 320, height: 240 } as HTMLCanvasElement;
-    const drawImage = vi.fn();
-    const inputContext = { drawImage } as unknown as CanvasRenderingContext2D;
-    const landmarks = Array.from({ length: 468 }, (_, index) => ({
-      x: (index % 20) / 20,
-      y: Math.floor(index / 20) / 24,
-    }));
-    landmarks[33] = { x: 0.2, y: 0.4 };
-    landmarks[263] = { x: 0.8, y: 0.4 };
-    const detectForVideo = vi.fn(() => ({ faceLandmarks: [landmarks] }));
-    const landmarker = { detectForVideo } as unknown as FaceLandmarker;
-    const video = document.createElement('video');
-    service['inputCanvas'] = canvas;
-    service['inputContext'] = inputContext;
-    service['landmarker'] = landmarker;
+    const initialized = service.initialize();
+    const worker = FakeWorker.instances[0];
+    worker?.emit({ type: 'ready', delegate: 'CPU' });
+    await initialized;
 
-    expect(service.detect(video, 123)).not.toBeNull();
-    expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 320, 240);
-    expect(detectForVideo).toHaveBeenCalledWith(canvas, 123);
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    const createBitmap = vi.fn().mockResolvedValue(bitmap);
+    vi.stubGlobal('createImageBitmap', createBitmap);
+    const video = document.createElement('video');
+    await service.detect(video, 123, 8);
+
+    expect(createBitmap).toHaveBeenCalledWith(video);
+    expect(worker?.postMessage).toHaveBeenLastCalledWith(
+      { type: 'detect', id: 1, frameNumber: 8, timestamp: 123, frame: bitmap },
+      [bitmap],
+    );
+
+    worker?.emit({
+      type: 'result',
+      id: 1,
+      frameNumber: 8,
+      pose: { roll: 0.1, centerX: 0.5, centerY: 0.4, width: 0.2, height: 0.3 },
+      preprocessMs: 1.5,
+      inferenceMs: 6,
+    });
+
+    expect(service.consumeLatestDetection()).toEqual({
+      pose: { roll: 0.1, centerX: 0.5, centerY: 0.4, width: 0.2, height: 0.3 },
+      frameNumber: 8,
+    });
+    const [sample] = service.consumePerformanceSamples();
+    expect(sample?.workerPreprocessMs).toBe(1.5);
+    expect(sample?.inferenceMs).toBe(6);
+    expect(sample?.inputFrameMs).toEqual(expect.any(Number));
+    expect(sample?.roundTripMs).toEqual(expect.any(Number));
+    service.close();
+  });
+
+  it('discards stale worker results after detection state is reset', async () => {
+    const service = new FaceLandmarkerService();
+    const initialized = service.initialize();
+    const worker = FakeWorker.instances[0];
+    worker?.emit({ type: 'ready', delegate: 'GPU' });
+    await initialized;
+
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ close: vi.fn() }));
+    await service.detect(document.createElement('video'), 123, 8);
+    service.resetDetectionState();
+    worker?.emit({
+      type: 'result',
+      id: 1,
+      frameNumber: 8,
+      pose: null,
+      preprocessMs: 0,
+      inferenceMs: 6,
+    });
+
+    expect(service.consumeLatestDetection()).toBeNull();
+    expect(service.consumePerformanceSamples()).toEqual([]);
+    service.close();
   });
 });

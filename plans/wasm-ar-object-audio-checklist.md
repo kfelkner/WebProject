@@ -392,7 +392,25 @@ Every-4-frames improved the measured median throughput and total-processing p95,
 
 ### MediaPipe GPU delegate experiment
 
-The browser supports the MediaPipe GPU delegate. The service now tries GPU first, records the active backend in the panel, and logs then retries on CPU if GPU initialization fails. A fixed 30-second GPU run and a warm repeat both selected GPU; the warm run had 568 camera and 316 audio samples.
+The browser supports the MediaPipe GPU delegate. The landmark service now runs MediaPipe inside a dedicated Web Worker, records the active backend in the panel, and logs then retries on CPU if GPU initialization fails. Camera frames are transferred as `ImageBitmap`s; the worker downsamples them to 320×240 on an `OffscreenCanvas`, preserving the measured input size without blocking the camera loop. Worker input creation, downsampling, inference, and round-trip timings are reported separately from main-thread frame processing.
+
+The worker uses `FilesetResolver.forVisionTasks('/mediapipe', true)` so the ES module Wasm loader works in a module worker. The default classic-script loader failed there with `ModuleFactory not set`; the module loader fixed initialization. The worker build and frontend unit tests pass.
+
+### Worker cold/warm browser profiles
+
+The user authorized two camera profiles. Both used the GPU delegate, 320×240 landmark input, and every-fourth-frame inference; audio stayed stopped, and no camera frames were saved.
+
+| Metric | First worker inference / cold run | Warm run |
+|---|---:|---:|
+| Landmark samples | 52 | 165 |
+| Worker inference p50 / p95 / max | 36.7 / 49.4 / 884.4 ms | 32.7 / 46.1 / 112.6 ms |
+| Worker round trip p50 / p95 / max | 78.5 / 87.9 / 920.1 ms | 72.3 / 93.4 / 149.9 ms |
+| Main-thread frame processing p50 / p95 / max | 38.7 / 53.0 / 111.8 ms | 35.9 / 51.7 / 73.2 ms |
+| Frame interval p50 / p95 / max | 49.9 / 1049.6 / 1116.2 ms | 33.4 / 50.1 / 1016.0 ms |
+| Camera sample-average throughput | 7.0 FPS | 22.1 FPS |
+| Camera samples | 211 | 662 |
+
+The first worker call took 884.4 ms, but ran outside the camera frame callback; main-thread frame processing peaked at 111.8 ms rather than reproducing the earlier 8.1-second synchronous callback. The first page was backgrounded for much of the cold run, so its frame-count and interval results are not comparable to the warm run. In the warm run, the 33.4 ms p50 interval corresponds to 29.9 FPS, but the measured sample rate was 22.1 FPS over 30 seconds; the profile now reports both values to distinguish median interval from average throughput. It still missed the 30 FPS p95 processing budget (51.7 ms); camera readback (23.2 ms p95) and Pico detection (21.7 ms p95) remain notable costs. Both profiles had an isolated roughly one-second frame-interval maximum, so re-check visibility and browser scheduling before attributing that outlier to inference.
 
 | Metric | CPU, every 4 frames p50 / p95 | GPU warm, every 4 frames p50 / p95 |
 |---|---:|---:|
@@ -412,10 +430,33 @@ The warm GPU run reduced landmark p95 by about 25% and total-processing p95 by a
 - [x] During the cadence comparison, test head turns and face movement. Record both p95 frame time/FPS and visible pose lag or loss of tracking.
 - [x] Keep the 4-frame cadence: it improved measured FPS and p95 without user-observed unacceptable lag.
 - [x] Try MediaPipe GPU inference with a CPU fallback and repeat after warm-up; the warm GPU run improved p95 but did not meet 30 FPS.
-- [ ] Investigate the GPU first-inference stall and whether inference can be initialized off the camera frame path.
-- [ ] Since head-rotation mode still misses 30 FPS, assess a lighter model or worker-based inference before more visual-pipeline changes.
+- [x] Move synchronous landmark inference off the camera frame path using a Web Worker; keep 320×240 input and report worker timings separately. Build and unit tests pass.
+- [x] Run a cold worker profile and a warm repeat. The cold inference maximum was 884.4 ms off-thread; the warm run reached 29.9 FPS median but missed the 30 FPS p95 processing budget.
+- [x] Downsample Pico input to 320×240 while retaining the 640×480 preview; scale detector coordinates back to camera space and use the same path for uploaded images.
+- [x] Use direct video-to-WebGL texture upload when the negative filter is off, avoiding the 640×480 CPU readback; retain full-resolution capture for the filter and canvas fallback.
+- [x] Capture a foreground 30-second profile with audio and landmarks off; verify the preview orientation, face detection, and camera shutdown.
+- [ ] Check detection quality for small/far faces; 320×240 input means Pico's 64-pixel minimum face size corresponds to roughly 128 pixels in the original preview.
+- [ ] Repeat on target hardware with landmarks enabled before treating the frame-rate result as representative of the complete feature set.
 
 Commit milestone: `optimize AR Wasm pipeline`.
+
+### Pico input and direct-WebGL profile
+
+The Pico detector now processes a 320×240 frame while the preview remains 640×480. Pico detections are scaled back to camera coordinates for tracking/rendering, including uploaded-image processing. With the negative filter off, WebGL uploads the video element directly; the CPU reads only the 320×240 detector canvas. Full-size capture remains for the negative filter, the 2D renderer, and WebGL fallback. The first direct-video check exposed a vertical inversion; using the renderer's existing texture orientation fixed it. The preview was checked upright and Pico continued to detect one face.
+
+One foreground 30-second profile used the 640×480 camera output, 320×240 Pico input, WebGL direct-video path, and no audio or landmarks. No camera frames were saved. The camera was stopped after capture.
+
+| Stage | p50 | p95 | Max |
+|---|---:|---:|---:|
+| Frame interval | 16.70 ms | 16.80 ms | 1016.30 ms |
+| Pico capture/readback (320×240) | 4.90 ms | 12.30 ms | 112.20 ms |
+| RGBA to grayscale | 0.90 ms | 1.20 ms | 5.00 ms |
+| Pico detection | 1.60 ms | 2.50 ms | 6.60 ms |
+| WebGL texture upload (CPU) | 0.20 ms | 0.30 ms | 2.80 ms |
+| WebGL draw submission (CPU) | 0.00 ms | 0.10 ms | 2.10 ms |
+| Total frame processing | 7.90 ms | 16.00 ms | 115.00 ms |
+
+The run recorded 1,546 camera samples (51.5 average FPS); p50 interval implied 59.9 FPS. The 30 FPS and 60 FPS p95 processing budgets passed, but the p95 frame interval was slightly above the ideal 16.7 ms and one approximately one-second scheduling gap drove the maximum and reduced average throughput. The profile did not include landmark inference, so it is not directly comparable to the prior landmark-enabled worker run or a complete-feature workload.
 
 ## Step 12: Final compatibility and documentation pass
 

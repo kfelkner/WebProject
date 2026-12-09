@@ -67,12 +67,16 @@
               <h2>30-second profile</h2>
             </div>
             <span>{{ (summary.captureDurationMs / 1000).toFixed(1) }}s ·
-              {{ summary.cameraSampleCount }} camera · {{ summary.audioSampleCount }} audio</span>
+               {{ summary.cameraSampleCount }} camera · {{ summary.landmarkSampleCount }} landmarks ·
+               {{ summary.audioSampleCount }} audio</span>
           </div>
           <div class="performance-budgets">
             <span>Landmark backend: <strong>{{ summary.landmarkDelegate }}</strong></span>
-            <span>Median throughput: <strong>
+            <span>FPS from p50 interval: <strong>
               {{ summary.medianFps === null ? '—' : summary.medianFps.toFixed(1) + ' FPS' }}
+            </strong></span>
+            <span>Average throughput: <strong>
+              {{ summary.averageFps === null ? '—' : summary.averageFps.toFixed(1) + ' FPS' }}
             </strong></span>
             @if (summary.meets30FpsBudget !== null) {
               <span>30 FPS p95 budget:

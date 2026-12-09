@@ -141,6 +141,59 @@ export class WebglCameraRendererService {
     objects: readonly WebglObjectOptions[] = [],
     objectCount = objects.length,
   ): WebglRenderTimings {
+    return this.renderCameraSource(
+      width,
+      height,
+      objects,
+      objectCount,
+      (context) => {
+        context.texImage2D(
+          context.TEXTURE_2D,
+          0,
+          context.RGBA,
+          width,
+          height,
+          0,
+          context.RGBA,
+          context.UNSIGNED_BYTE,
+          rgba,
+        );
+      },
+    );
+  }
+
+  renderVideo(
+    video: TexImageSource,
+    width: number,
+    height: number,
+    objects: readonly WebglObjectOptions[] = [],
+    objectCount = objects.length,
+  ): WebglRenderTimings {
+    return this.renderCameraSource(
+      width,
+      height,
+      objects,
+      objectCount,
+      (context) => {
+        context.texImage2D(
+          context.TEXTURE_2D,
+          0,
+          context.RGBA,
+          context.RGBA,
+          context.UNSIGNED_BYTE,
+          video,
+        );
+      },
+    );
+  }
+
+  private renderCameraSource(
+    width: number,
+    height: number,
+    objects: readonly WebglObjectOptions[],
+    objectCount: number,
+    uploadCamera: (context: WebGL2RenderingContext) => void,
+  ): WebglRenderTimings {
     const context = this.context;
     const program = this.program;
     const texture = this.texture;
@@ -160,17 +213,7 @@ export class WebglCameraRendererService {
     context.bindTexture(context.TEXTURE_2D, texture);
     context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, false);
     const uploadStartedAt = performance.now();
-    context.texImage2D(
-      context.TEXTURE_2D,
-      0,
-      context.RGBA,
-      width,
-      height,
-      0,
-      context.RGBA,
-      context.UNSIGNED_BYTE,
-      rgba,
-    );
+    uploadCamera(context);
     const textureUploadMs = performance.now() - uploadStartedAt;
 
     const drawStartedAt = performance.now();

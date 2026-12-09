@@ -14,8 +14,29 @@ describe('TestAsemPageComponent camera lifecycle', () => {
   let getUserMedia: ReturnType<typeof vi.fn>;
   let track: MediaStreamTrack;
   let stream: MediaStream;
+  let wasmMock: {
+    initialize: ReturnType<typeof vi.fn>;
+    shutdown: ReturnType<typeof vi.fn>;
+    processFrame: ReturnType<typeof vi.fn>;
+  };
+  let webglMock: {
+    initialize: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
+    renderVideo: ReturnType<typeof vi.fn>;
+  };
+  let getCanvasContext: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
+    wasmMock = {
+      initialize: vi.fn(),
+      shutdown: vi.fn(),
+      processFrame: vi.fn(() => ({ faces: [] })),
+    };
+    webglMock = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      renderVideo: vi.fn(() => ({ textureUploadMs: 1, drawSubmissionMs: 1 })),
+    };
     track = {
       stop: vi.fn(),
       addEventListener: vi.fn(),
@@ -32,21 +53,28 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     vi.stubGlobal('requestAnimationFrame', vi.fn().mockReturnValue(123));
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    getCanvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
       {} as CanvasRenderingContext2D,
     );
 
     await TestBed.configureTestingModule({
       imports: [TestAsemPageComponent],
       providers: [
-        { provide: WasmService, useValue: { initialize: vi.fn(), shutdown: vi.fn() } },
+        { provide: WasmService, useValue: wasmMock },
         {
           provide: WebglCameraRendererService,
-          useValue: { initialize: vi.fn(), dispose: vi.fn() },
+          useValue: webglMock,
         },
         {
           provide: FaceLandmarkerService,
-          useValue: { close: vi.fn() },
+          useValue: {
+            close: vi.fn(),
+            resetDetectionState: vi.fn(),
+            consumeError: vi.fn(() => null),
+            consumeLatestDetection: vi.fn(() => null),
+            consumePerformanceSamples: vi.fn(() => []),
+            detect: vi.fn().mockResolvedValue(undefined),
+          },
         },
         {
           provide: AudioWasmService,
@@ -91,6 +119,7 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(track.stop).toHaveBeenCalledOnce();
     expect(video.srcObject).toBeNull();
     expect(fixture.componentInstance.cameraRunning()).toBe(false);
+    expect(fixture.componentInstance.status()).toBe('Ready');
     expect(cancelAnimationFrame).toHaveBeenCalledWith(123);
   });
 
@@ -110,6 +139,65 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(fixture.componentInstance.cameraStarting()).toBe(false);
   });
 
+  it('initializes Pico at 320x240 and scales its detections to camera coordinates', () => {
+    const component = fixture.componentInstance;
+    const picoFace = {
+      centerX: 120,
+      centerY: 80,
+      size: 60,
+      confidence: 0.9,
+    };
+
+    expect(wasmMock.initialize).toHaveBeenCalledWith(320, 240);
+    expect(component['scalePicoFacesToCamera']([picoFace])).toEqual([{
+      centerX: 240,
+      centerY: 160,
+      size: 120,
+      confidence: 0.9,
+    }]);
+  });
+
+  it('uses the low-resolution Pico readback and direct video WebGL rendering', async () => {
+    const component = fixture.componentInstance;
+    const cameraContext = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => ({
+        data: new Uint8ClampedArray(640 * 480 * 4),
+      })),
+    };
+    const picoContext = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => ({
+        data: new Uint8ClampedArray(320 * 240 * 4),
+      })),
+    };
+    getCanvasContext
+      .mockReset()
+      .mockReturnValueOnce(cameraContext as unknown as CanvasRenderingContext2D)
+      .mockReturnValueOnce(picoContext as unknown as CanvasRenderingContext2D);
+    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    Object.defineProperty(video, 'readyState', {
+      configurable: true,
+      value: HTMLMediaElement.HAVE_CURRENT_DATA,
+    });
+    vi.spyOn(video, 'play').mockResolvedValue();
+
+    await component.startCamera();
+
+    expect(picoContext.drawImage).toHaveBeenCalledWith(video, 0, 0, 320, 240);
+    expect(picoContext.getImageData).toHaveBeenCalledWith(0, 0, 320, 240);
+    expect(cameraContext.drawImage).not.toHaveBeenCalled();
+    expect(cameraContext.getImageData).not.toHaveBeenCalled();
+    expect(webglMock.renderVideo).toHaveBeenCalledWith(
+      video,
+      640,
+      480,
+      expect.any(Array),
+      expect.any(Number),
+    );
+    component.stopCamera();
+  });
+
   it('reports camera percentiles and the measured frame budgets', () => {
     const component = fixture.componentInstance;
     vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -117,7 +205,6 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     const sample = {
       frameIntervalMs: 33.3,
       cameraCaptureMs: 2,
-      landmarkDetectionMs: null,
       grayscaleMs: 4,
       picoDetectionMs: 5,
       faceFilteringMs: 0.2,
@@ -145,6 +232,37 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(fixture.nativeElement.textContent).toContain('Total frame processing');
   });
 
+  it('distinguishes median-interval FPS from average sample throughput', () => {
+    const component = fixture.componentInstance;
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    component['resetPerformanceSamples']();
+    const sample = {
+      frameIntervalMs: 33.3,
+      cameraCaptureMs: 2,
+      grayscaleMs: 4,
+      picoDetectionMs: 5,
+      faceFilteringMs: 0.2,
+      displayFilterMs: 1,
+      objectUpdateMs: 0.1,
+      webglTextureUploadMs: 1.5,
+      webglDrawSubmissionMs: 0.5,
+      renderMs: 3,
+      processingMs: 20,
+    };
+    for (let frame = 0; frame < 10; frame += 1) {
+      component['recordCameraPerformance'](sample);
+    }
+
+    now = 1100;
+    component['updatePerformanceSummary']();
+
+    expect(component.performanceSummary()?.medianFps).toBe(30);
+    expect(component.performanceSummary()?.averageFps).toBe(10);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Average throughput');
+  });
+
   it('uses the entire capture window instead of only the latest frames', () => {
     const component = fixture.componentInstance;
     vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -152,7 +270,6 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     const sample = (processingMs: number) => ({
       frameIntervalMs: 33.3,
       cameraCaptureMs: 2,
-      landmarkDetectionMs: null,
       grayscaleMs: 4,
       picoDetectionMs: 5,
       faceFilteringMs: 0.2,
@@ -184,7 +301,6 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     const sample = {
       frameIntervalMs: 33.3,
       cameraCaptureMs: 2,
-      landmarkDetectionMs: null,
       grayscaleMs: 4,
       picoDetectionMs: 5,
       faceFilteringMs: 0.2,
@@ -240,6 +356,25 @@ describe('TestAsemPageComponent camera lifecycle', () => {
       .toBe(0.9);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Wasm audio processing');
+  });
+
+  it('reports landmark worker timings separately from camera-frame processing', () => {
+    const component = fixture.componentInstance;
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    component['resetPerformanceSamples']();
+    component['recordLandmarkPerformance']({
+      inputFrameMs: 1,
+      workerPreprocessMs: 2,
+      inferenceMs: 8,
+      roundTripMs: 12,
+    });
+
+    const summary = component.performanceSummary();
+    expect(summary?.landmarkSampleCount).toBe(1);
+    expect(summary?.metrics.find((metric) => metric.label === 'Face landmark worker inference')?.p95Ms)
+      .toBe(8);
+    expect(summary?.metrics.find((metric) => metric.label === 'Total frame processing')?.p95Ms)
+      .toBeNull();
   });
 
   it('toggles club mode on the full camera display', () => {

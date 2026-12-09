@@ -14,7 +14,11 @@ import {
   WebglRenderTimings,
   WebglObjectOptions,
 } from '../../shared/services/webgl-camera-renderer.service';
-import { FaceLandmarkerService } from '../../shared/services/face-landmarker.service';
+import {
+  FaceLandmarkDetection,
+  FaceLandmarkPerformanceSample,
+  FaceLandmarkerService,
+} from '../../shared/services/face-landmarker.service';
 import {
   AudioFeatures,
   AudioProcessTimings,
@@ -37,7 +41,6 @@ interface AudioMotion {
 interface CameraPerformanceSample {
   frameIntervalMs: number | null;
   cameraCaptureMs: number;
-  landmarkDetectionMs: number | null;
   grayscaleMs: number | null;
   picoDetectionMs: number | null;
   faceFilteringMs: number | null;
@@ -53,6 +56,8 @@ interface AudioPerformanceSample extends AudioProcessTimings {
   audioCaptureMs: number;
 }
 
+interface LandmarkPerformanceSample extends FaceLandmarkPerformanceSample {}
+
 interface PerformanceMetric {
   label: string;
   p50Ms: number | null;
@@ -64,8 +69,10 @@ interface PerformanceSummary {
   captureDurationMs: number;
   cameraSampleCount: number;
   audioSampleCount: number;
+  landmarkSampleCount: number;
   landmarkDelegate: string;
   medianFps: number | null;
+  averageFps: number | null;
   meets30FpsBudget: boolean | null;
   meets60FpsBudget: boolean | null;
   metrics: PerformanceMetric[];
@@ -76,6 +83,10 @@ interface PerformanceSummary {
   styleUrl: './testasem-page.css',
 })
 export class TestAsemPageComponent implements OnInit, OnDestroy {
+  private static readonly CAMERA_WIDTH = 640;
+  private static readonly CAMERA_HEIGHT = 480;
+  private static readonly PICO_INPUT_WIDTH = 320;
+  private static readonly PICO_INPUT_HEIGHT = 240;
   private static readonly OBJECT_INSTANCE_COUNT = 3;
   private static readonly OBJECT_RING_PHASE = (Math.PI * 2) / TestAsemPageComponent.OBJECT_INSTANCE_COUNT;
   private static readonly FACE_DETECTION_FRAME_INTERVAL = 1;
@@ -120,11 +131,14 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private cameraFrameRequest: number | null = null;
   private cameraCanvas = document.createElement('canvas');
   private cameraContext: CanvasRenderingContext2D | null = null;
+  private picoCanvas = document.createElement('canvas');
+  private picoContext: CanvasRenderingContext2D | null = null;
   private cameraFrameBusy = false;
   private cameraFrameNumber = 0;
   private lastCameraFrameTimestamp: number | null = null;
   private cameraPerformanceSamples: CameraPerformanceSample[] = [];
   private audioPerformanceSamples: AudioPerformanceSample[] = [];
+  private landmarkPerformanceSamples: LandmarkPerformanceSample[] = [];
   private performanceFrameCount = 0;
   private performanceAudioCount = 0;
   private performanceCaptureStartedAt: number | null = null;
@@ -153,8 +167,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private trackLoadRequest = 0;
   private trackCoverRequest = 0;
   private objectImage: HTMLImageElement | null = null;
-  private readonly grayscaleFrame = new Uint8Array(640 * 480);
-  private readonly displayRgba = new Uint8ClampedArray(640 * 480 * 4);
+  private readonly grayscaleFrame = new Uint8Array(
+    TestAsemPageComponent.PICO_INPUT_WIDTH * TestAsemPageComponent.PICO_INPUT_HEIGHT,
+  );
+  private readonly displayRgba = new Uint8ClampedArray(
+    TestAsemPageComponent.CAMERA_WIDTH * TestAsemPageComponent.CAMERA_HEIGHT * 4,
+  );
   private readonly objectInstances: WebglObjectOptions[] = Array.from(
     { length: TestAsemPageComponent.OBJECT_INSTANCE_COUNT },
     () => ({
@@ -218,7 +236,10 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   async ngOnInit(): Promise<void> {
     this.loadTracks();
     try {
-      await this.wasm.initialize(640, 480);
+      await this.wasm.initialize(
+        TestAsemPageComponent.PICO_INPUT_WIDTH,
+        TestAsemPageComponent.PICO_INPUT_HEIGHT,
+      );
       if (this.destroyed) {
         return;
       }
@@ -309,6 +330,12 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       if (!this.cameraContext) {
         throw new Error('Could not create the camera canvas');
       }
+      this.picoCanvas.width = TestAsemPageComponent.PICO_INPUT_WIDTH;
+      this.picoCanvas.height = TestAsemPageComponent.PICO_INPUT_HEIGHT;
+      this.picoContext = this.picoCanvas.getContext('2d', { willReadFrequently: true });
+      if (!this.picoContext) {
+        throw new Error('Could not create the Pico input canvas');
+      }
       try {
         const output = this.cameraOutput?.nativeElement;
         if (!output) {
@@ -359,10 +386,14 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       video.srcObject = null;
     }
     this.cameraRunning.set(false);
+    if (this.status() === 'Camera running') {
+      this.status.set('Ready');
+    }
     this.cameraFrameBusy = false;
     this.cameraFrameNumber = 0;
     this.lastCameraFrameTimestamp = null;
     this.cameraContext = null;
+    this.picoContext = null;
     this.faces.set([]);
     this.resetFaceTracking();
     this.landmarkRoll = 0;
@@ -370,6 +401,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.lastLandmarkRollTimestamp = null;
     this.latestLandmarkFace = null;
     this.latestLandmarkFaceFrame = 0;
+    this.faceLandmarker.resetDetectionState();
     this.webgl.dispose();
   }
 
@@ -423,6 +455,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       this.lastLandmarkRollTimestamp = null;
       this.latestLandmarkFace = null;
       this.latestLandmarkFaceFrame = 0;
+      this.faceLandmarker.resetDetectionState();
     }
   }
 
@@ -470,9 +503,13 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.error.set('');
     this.status.set('Processing');
     try {
-      const grayscaleFrame = await this.toGrayscaleFrame(file, 640, 480);
+      const grayscaleFrame = await this.toGrayscaleFrame(
+        file,
+        TestAsemPageComponent.PICO_INPUT_WIDTH,
+        TestAsemPageComponent.PICO_INPUT_HEIGHT,
+      );
       const result = this.wasm.processFrame(grayscaleFrame);
-      this.faces.set(result.faces);
+      this.faces.set(this.scalePicoFacesToCamera(result.faces));
       this.status.set('Complete');
     } catch (error) {
       console.error('[TestAsemPage] Image processing failed', error);
@@ -701,8 +738,9 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
   private processCameraFrame(timestamp: number = performance.now()): void {
     const video = this.cameraVideo?.nativeElement;
-    const context = this.cameraContext;
-    if (!this.cameraRunning() || !video || !context) {
+    const cameraContext = this.cameraContext;
+    const picoContext = this.picoContext;
+    if (!this.cameraRunning() || !video || !cameraContext || !picoContext) {
       return;
     }
 
@@ -714,7 +752,8 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         : timestamp - this.lastCameraFrameTimestamp;
       this.lastCameraFrameTimestamp = timestamp;
       let cameraCaptureMs = 0;
-      let landmarkDetectionMs: number | null = null;
+      let picoPixels: Uint8ClampedArray | null = null;
+      let rgba: Uint8ClampedArray | null = null;
       let grayscaleMs: number | null = null;
       let picoDetectionMs: number | null = null;
       let faceFilteringMs: number | null = null;
@@ -725,59 +764,85 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       let renderMs = 0;
       try {
         this.cameraFrameNumber += 1;
-        const captureStartedAt = performance.now();
-        context.drawImage(video, 0, 0, 640, 480);
-        const rgba = context.getImageData(0, 0, 640, 480).data;
-        cameraCaptureMs = performance.now() - captureStartedAt;
+        const workerError = this.faceLandmarker.consumeError();
+        if (workerError) {
+          this.handleLandmarkDetectionFailure(workerError);
+        }
+        const detection = this.faceLandmarker.consumeLatestDetection();
+        if (detection && this.landmarkTrackingEnabled()) {
+          this.applyLandmarkDetection(detection);
+        }
+        for (const sample of this.faceLandmarker.consumePerformanceSamples()) {
+          this.recordLandmarkPerformance(sample);
+        }
         if (
           this.landmarkTrackingEnabled()
           && this.cameraFrameNumber % TestAsemPageComponent.LANDMARK_FRAME_INTERVAL === 0
         ) {
-          const landmarkStartedAt = performance.now();
-          try {
-            const pose = this.faceLandmarker.detect(video, timestamp);
-            if (pose) {
-              this.targetLandmarkRoll = pose.roll;
-              this.latestLandmarkFace = {
-                centerX: pose.centerX * 640,
-                centerY: pose.centerY * 480,
-                size: Math.max(pose.width * 640, pose.height * 480),
-                confidence: 1,
-              };
-              this.latestLandmarkFaceFrame = this.cameraFrameNumber;
-            }
-          } catch (error) {
-            console.error('[TestAsemPage] Landmark detection failed; disabling landmark rotation', error);
-            this.landmarkTrackingEnabled.set(false);
-            this.landmarkRoll = 0;
-            this.targetLandmarkRoll = 0;
-            this.lastLandmarkRollTimestamp = null;
-            this.latestLandmarkFace = null;
-            this.latestLandmarkFaceFrame = 0;
-            this.error.set('Landmark tracking failed. Face-box tracking remains available.');
-          } finally {
-            landmarkDetectionMs = performance.now() - landmarkStartedAt;
-          }
+          void this.faceLandmarker.detect(video, timestamp, this.cameraFrameNumber)
+            .catch((error: unknown) => this.handleLandmarkDetectionFailure(error));
         }
         if (this.landmarkTrackingEnabled()) {
           this.updateLandmarkRoll(timestamp);
         }
+        const detectionFrame = this.cameraFrameNumber
+          % TestAsemPageComponent.FACE_DETECTION_FRAME_INTERVAL === 0;
+        const landmarkFace = detectionFrame ? this.getRecentLandmarkFace() : null;
+        const needsPicoDetection = detectionFrame && landmarkFace === null;
+        const directVideoRender = this.renderingMode() === 'webgl' && !this.filterEnabled();
+
+        if (!directVideoRender) {
+          const captureStartedAt = performance.now();
+          cameraContext.drawImage(
+            video,
+            0,
+            0,
+            TestAsemPageComponent.CAMERA_WIDTH,
+            TestAsemPageComponent.CAMERA_HEIGHT,
+          );
+          rgba = cameraContext.getImageData(
+            0,
+            0,
+            TestAsemPageComponent.CAMERA_WIDTH,
+            TestAsemPageComponent.CAMERA_HEIGHT,
+          ).data;
+          cameraCaptureMs += performance.now() - captureStartedAt;
+        }
+
         let validFaces = this.faces();
-        if (this.cameraFrameNumber % TestAsemPageComponent.FACE_DETECTION_FRAME_INTERVAL === 0) {
-          const landmarkFace = this.getRecentLandmarkFace();
+        if ((detectionFrame && landmarkFace) || needsPicoDetection) {
           let candidates: WasmFace[];
           if (landmarkFace) {
             candidates = [landmarkFace];
           } else {
+            const captureStartedAt = performance.now();
+            picoContext.drawImage(
+              rgba ? this.cameraCanvas : video,
+              0,
+              0,
+              TestAsemPageComponent.PICO_INPUT_WIDTH,
+              TestAsemPageComponent.PICO_INPUT_HEIGHT,
+            );
+            picoPixels = picoContext.getImageData(
+              0,
+              0,
+              TestAsemPageComponent.PICO_INPUT_WIDTH,
+              TestAsemPageComponent.PICO_INPUT_HEIGHT,
+            ).data;
+            cameraCaptureMs += performance.now() - captureStartedAt;
             const grayscaleStartedAt = performance.now();
-            for (let index = 0, pixel = 0; index < rgba.length; index += 4, pixel += 1) {
+            for (let index = 0, pixel = 0; index < picoPixels.length; index += 4, pixel += 1) {
               this.grayscaleFrame[pixel] = Math.round(
-                rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
+                picoPixels[index] * 0.299
+                  + picoPixels[index + 1] * 0.587
+                  + picoPixels[index + 2] * 0.114,
               );
             }
             grayscaleMs = performance.now() - grayscaleStartedAt;
             const picoStartedAt = performance.now();
-            const picoFaces = this.wasm.processFrame(this.grayscaleFrame).faces;
+            const picoFaces = this.scalePicoFacesToCamera(
+              this.wasm.processFrame(this.grayscaleFrame).faces,
+            );
             picoDetectionMs = performance.now() - picoStartedAt;
             const filteringStartedAt = performance.now();
             candidates = this.filterFaceCandidates(picoFaces);
@@ -786,32 +851,77 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
           validFaces = this.updateFaceTracking(candidates, landmarkFace !== null);
           this.faces.set(validFaces);
         }
-        const displayStartedAt = performance.now();
-        const displayFrame = this.prepareDisplayFrame(rgba, validFaces);
-        displayFilterMs = performance.now() - displayStartedAt;
+        let displayFrame: Uint8ClampedArray | null = null;
+        if (!directVideoRender && rgba) {
+          const displayStartedAt = performance.now();
+          displayFrame = this.prepareDisplayFrame(rgba, validFaces);
+          displayFilterMs = performance.now() - displayStartedAt;
+        }
         const objectUpdateStartedAt = performance.now();
         const objectCount = this.updateObjectOptions(timestamp);
         objectUpdateMs = performance.now() - objectUpdateStartedAt;
         if (this.renderingMode() === 'webgl') {
           const renderStartedAt = performance.now();
           try {
-            const renderTimings = this.webgl.render(
-              displayFrame,
-              640,
-              480,
-              this.objectInstances,
-              objectCount,
-            );
-            webglTextureUploadMs = renderTimings.textureUploadMs;
-            webglDrawSubmissionMs = renderTimings.drawSubmissionMs;
+            let textureUploadMs: number;
+            let drawSubmissionMs: number;
+            if (directVideoRender) {
+              const renderTimings = this.webgl.renderVideo(
+                video,
+                TestAsemPageComponent.CAMERA_WIDTH,
+                TestAsemPageComponent.CAMERA_HEIGHT,
+                this.objectInstances,
+                objectCount,
+              );
+              textureUploadMs = renderTimings.textureUploadMs;
+              drawSubmissionMs = renderTimings.drawSubmissionMs;
+            } else {
+              if (!displayFrame) {
+                throw new Error('Camera pixels are unavailable');
+              }
+              const renderTimings = this.webgl.render(
+                displayFrame,
+                TestAsemPageComponent.CAMERA_WIDTH,
+                TestAsemPageComponent.CAMERA_HEIGHT,
+                this.objectInstances,
+                objectCount,
+              );
+              textureUploadMs = renderTimings.textureUploadMs;
+              drawSubmissionMs = renderTimings.drawSubmissionMs;
+            }
+            webglTextureUploadMs = textureUploadMs;
+            webglDrawSubmissionMs = drawSubmissionMs;
           } catch (error) {
             console.warn('[TestAsemPage] WebGL rendering failed, using 2D canvas fallback', error);
             this.renderingMode.set('canvas');
+            if (!rgba) {
+              const captureStartedAt = performance.now();
+              cameraContext.drawImage(
+                video,
+                0,
+                0,
+                TestAsemPageComponent.CAMERA_WIDTH,
+                TestAsemPageComponent.CAMERA_HEIGHT,
+              );
+              rgba = cameraContext.getImageData(
+                0,
+                0,
+                TestAsemPageComponent.CAMERA_WIDTH,
+                TestAsemPageComponent.CAMERA_HEIGHT,
+              ).data;
+              cameraCaptureMs += performance.now() - captureStartedAt;
+            }
+            const displayStartedAt = performance.now();
+            displayFrame = this.prepareDisplayFrame(rgba, validFaces);
+            displayFilterMs += performance.now() - displayStartedAt;
             this.renderFrame(displayFrame, this.objectInstances, objectCount);
           } finally {
             renderMs = performance.now() - renderStartedAt;
           }
         } else {
+          if (!displayFrame) {
+            throw new Error('Camera pixels are unavailable for the canvas renderer');
+          }
           const renderStartedAt = performance.now();
           this.renderFrame(displayFrame, this.objectInstances, objectCount);
           renderMs = performance.now() - renderStartedAt;
@@ -819,7 +929,6 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
         this.recordCameraPerformance({
           frameIntervalMs,
           cameraCaptureMs,
-          landmarkDetectionMs,
           grayscaleMs,
           picoDetectionMs,
           faceFilteringMs,
@@ -843,6 +952,17 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
 
     this.cameraFrameRequest = requestAnimationFrame((frameTimestamp) =>
       this.processCameraFrame(frameTimestamp));
+  }
+
+  private scalePicoFacesToCamera(faces: WasmFace[]): WasmFace[] {
+    const scaleX = TestAsemPageComponent.CAMERA_WIDTH / TestAsemPageComponent.PICO_INPUT_WIDTH;
+    const scaleY = TestAsemPageComponent.CAMERA_HEIGHT / TestAsemPageComponent.PICO_INPUT_HEIGHT;
+    return faces.map((face) => ({
+      ...face,
+      centerX: face.centerX * scaleX,
+      centerY: face.centerY * scaleY,
+      size: face.size * Math.max(scaleX, scaleY),
+    }));
   }
 
   private renderFrame(
@@ -1090,6 +1210,39 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     this.lastLandmarkRollTimestamp = timestamp;
   }
 
+  private applyLandmarkDetection(detection: FaceLandmarkDetection): void {
+    const pose = detection.pose;
+    if (!pose) {
+      return;
+    }
+    this.targetLandmarkRoll = pose.roll;
+    this.latestLandmarkFace = {
+      centerX: pose.centerX * 640,
+      centerY: pose.centerY * 480,
+      size: Math.max(pose.width * 640, pose.height * 480),
+      confidence: 1,
+    };
+    this.latestLandmarkFaceFrame = detection.frameNumber;
+  }
+
+  private handleLandmarkDetectionFailure(failure: unknown): void {
+    if (this.destroyed || !this.landmarkTrackingEnabled()) {
+      return;
+    }
+    console.error(
+      '[TestAsemPage] Landmark detection failed; disabling landmark rotation',
+      failure,
+    );
+    this.landmarkTrackingEnabled.set(false);
+    this.landmarkRoll = 0;
+    this.targetLandmarkRoll = 0;
+    this.lastLandmarkRollTimestamp = null;
+    this.latestLandmarkFace = null;
+    this.latestLandmarkFaceFrame = 0;
+    this.faceLandmarker.resetDetectionState();
+    this.error.set('Landmark tracking failed. Face-box tracking remains available.');
+  }
+
   private getRecentLandmarkFace(): WasmFace | null {
     if (
       !this.faceTrackingEnabled()
@@ -1296,6 +1449,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private resetPerformanceSamples(): void {
     this.cameraPerformanceSamples = [];
     this.audioPerformanceSamples = [];
+    this.landmarkPerformanceSamples = [];
     this.performanceFrameCount = 0;
     this.performanceAudioCount = 0;
     this.lastCameraFrameTimestamp = null;
@@ -1344,6 +1498,17 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
     }
   }
 
+  private recordLandmarkPerformance(sample: LandmarkPerformanceSample): void {
+    if (this.performanceCaptureStatus() !== 'capturing') {
+      return;
+    }
+    this.landmarkPerformanceSamples.push(sample);
+    if (this.landmarkPerformanceSamples.length > TestAsemPageComponent.PERFORMANCE_SAMPLE_LIMIT) {
+      this.landmarkPerformanceSamples.shift();
+    }
+    this.updatePerformanceSummary();
+  }
+
   private isPerformanceCaptureExpired(): boolean {
     return this.performanceCaptureStartedAt !== null
       && performance.now() - this.performanceCaptureStartedAt
@@ -1364,6 +1529,7 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
   private updatePerformanceSummary(): void {
     const cameraSamples = this.cameraPerformanceSamples;
     const audioSamples = this.audioPerformanceSamples;
+    const landmarkSamples = this.landmarkPerformanceSamples;
     const metric = (
       label: string,
       values: number[],
@@ -1411,16 +1577,26 @@ export class TestAsemPageComponent implements OnInit, OnDestroy {
       captureDurationMs,
       cameraSampleCount: cameraSamples.length,
       audioSampleCount: audioSamples.length,
+      landmarkSampleCount: landmarkSamples.length,
       landmarkDelegate: this.landmarkDelegate() ?? 'not enabled',
       medianFps: frameInterval.p50Ms && frameInterval.p50Ms > 0
         ? Math.round((1000 / frameInterval.p50Ms) * 10) / 10
+        : null,
+      averageFps: captureDurationMs > 0
+        ? Math.round((cameraSamples.length / (captureDurationMs / 1000)) * 10) / 10
         : null,
       meets30FpsBudget: processing.p95Ms === null ? null : processing.p95Ms <= 1000 / 30,
       meets60FpsBudget: processing.p95Ms === null ? null : processing.p95Ms <= 1000 / 60,
       metrics: [
         frameInterval,
-        cameraMetric('Camera capture + readback', (sample) => sample.cameraCaptureMs),
-        cameraMetric('Face landmarks (320×240, every 4 frames)', (sample) => sample.landmarkDetectionMs),
+        cameraMetric(
+          'Capture/readback (Pico 320×240; full 640×480 when needed)',
+          (sample) => sample.cameraCaptureMs,
+        ),
+        metric('Landmark input frame creation', landmarkSamples.map((sample) => sample.inputFrameMs)),
+        metric('Landmark worker downsample', landmarkSamples.map((sample) => sample.workerPreprocessMs)),
+        metric('Face landmark worker inference', landmarkSamples.map((sample) => sample.inferenceMs)),
+        metric('Landmark worker round trip', landmarkSamples.map((sample) => sample.roundTripMs)),
         cameraMetric('RGBA to grayscale', (sample) => sample.grayscaleMs),
         cameraMetric('Pico detection', (sample) => sample.picoDetectionMs),
         cameraMetric('Face candidate filtering', (sample) => sample.faceFilteringMs),
