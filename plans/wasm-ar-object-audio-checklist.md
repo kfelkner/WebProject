@@ -321,6 +321,100 @@ Validation:
 - Before/after numbers are recorded for every optimization.
 - Visual output remains equivalent within documented tolerance.
 
+### Initial browser baseline
+
+One approximately 30-second local run at 640×480 used the WebGL renderer and the selected `POLSKA JUMPSTYLE.mp3` track. The latest rolling window contained 120 camera frames and 120 audio blocks; face landmarks were disabled. No optimization was applied.
+
+| Stage | p50 | p95 | Max |
+|---|---:|---:|---:|
+| Frame interval | 33.30 ms | 33.40 ms | 50.00 ms |
+| Camera capture + readback | 6.50 ms | 10.30 ms | 28.80 ms |
+| RGBA to grayscale | 5.30 ms | 6.20 ms | 10.60 ms |
+| Pico detection | 11.70 ms | 14.40 ms | 16.40 ms |
+| WebGL render total (CPU) | 0.30 ms | 0.50 ms | 1.30 ms |
+| Total frame processing | 24.00 ms | 29.70 ms | 47.80 ms |
+| Audio capture | 0.00 ms | 0.10 ms | 0.10 ms |
+| PCM transfer to Wasm | 0.00 ms | 0.00 ms | 0.10 ms |
+| Wasm audio processing | 0.20 ms | 0.30 ms | 0.30 ms |
+
+The p95 frame-processing time is within the 33.3 ms 30 FPS budget, but the maximum frame time exceeds it; the p95 frame interval is also slightly above 33.3 ms. The 16.7 ms 60 FPS target is not met. Camera capture/readback, grayscale conversion, and Pico detection dominate this run; WebGL CPU-side render submission is small. Audio processing is measured as a combined Wasm call, not as an isolated FFT. These are one-session browser results, not a device-independent guarantee; GPU completion time, startup, and memory are not measured here.
+
+### Landmark-enabled run and input-resolution experiment
+
+With head rotation enabled, the original 640×480 landmark input took 36.8 ms p50 / 44.9 ms p95 (80.6 ms max); total frame processing was 45.5 ms p50 / 75.0 ms p95 (116.4 ms max), and the final rolling window reported 20 FPS median throughput.
+
+The follow-up experiment downsamples only the landmark input to 320×240; camera display and Pico input remain 640×480. In the latest 120-sample window after the approximately 30-second run, landmark detection measured 34.2 / 41.4 / 47.9 ms (p50 / p95 / max), and total frame processing measured 36.9 / 65.4 / 77.2 ms. The final window reported 20 FPS median throughput and still missed the 30 FPS p95 processing budget. One face remained detected.
+
+The first 320×240 trial appeared to reduce landmark p95 by about 8% and total-processing p95 by about 13%, but used a rolling sample window. A full fixed-duration repeat is required before attributing any improvement to input resolution.
+
+### Fixed 30-second 320×240 repeat
+
+The repeat used the same camera at 640×480, head rotation enabled, and `POLSKA JUMPSTYLE.mp3`. The fixed capture completed with 458 camera samples and 179 audio samples. The display continued to detect a face during the run.
+
+| Stage | p50 | p95 | Max |
+|---|---:|---:|---:|
+| Frame interval | 66.60 ms | 100.00 ms | 433.21 ms |
+| Camera capture + readback | 7.90 ms | 14.80 ms | 87.00 ms |
+| Face landmarks (320×240 input) | 42.40 ms | 55.50 ms | 324.90 ms |
+| RGBA to grayscale | 7.00 ms | 8.70 ms | 69.60 ms |
+| Pico detection | 20.30 ms | 24.50 ms | 77.00 ms |
+| WebGL render total (CPU) | 0.40 ms | 0.70 ms | 16.60 ms |
+| Total frame processing | 62.50 ms | 94.10 ms | 406.10 ms |
+| Wasm audio processing | 0.20 ms | 0.30 ms | 0.80 ms |
+
+This repeat is much slower than the previous rolling-window trial (20 FPS / 65.4 ms p95 total processing), so by itself it did not confirm a stable gain. The later fixed-duration, matched 640×480 comparison below found a modest advantage for 320×240. The 30 FPS target is not met in this run.
+
+### Matched 320×240 vs 640×480 landmark-input comparison
+
+The fixed-duration comparison used the same 640×480 camera, head-rotation setting, and `POLSKA JUMPSTYLE.mp3`. Both runs used the same 30-second capture panel, with 458 camera / 179 audio samples for 320×240 and 442 camera / 180 audio samples for 640×480.
+
+| Metric | 320×240 p50 / p95 | 640×480 p50 / p95 |
+|---|---:|---:|
+| Frame interval | 66.60 / 100.00 ms | 66.60 / 100.10 ms |
+| Landmark detection | 42.40 / 55.50 ms | 44.30 / 59.50 ms |
+| Total frame processing | 62.50 / 94.10 ms | 67.70 / 98.00 ms |
+| Median throughput | 15.0 FPS | 15.0 FPS |
+
+The 320×240 input was modestly faster in this paired run (about 7% lower landmark p95 and 4% lower total-processing p95), but did not improve measured median FPS or meet the 30 FPS budget. Keep it as a small provisional improvement for the next isolated cadence experiment; do not treat it as a complete performance fix. This comparison consists of one run per setting on a shared machine and should not be generalized to other devices.
+
+### Landmark cadence comparison: every 2 vs every 4 camera frames
+
+With the 320×240 landmark input, 640×480 camera output, and `POLSKA JUMPSTYLE.mp3` unchanged, a fixed 30-second every-4-frames run recorded 544 camera samples and 272 audio samples. The every-2-frames comparison recorded 458 camera and 179 audio samples.
+
+| Metric | Every 2 frames p50 / p95 | Every 4 frames p50 / p95 |
+|---|---:|---:|
+| Frame interval | 66.60 / 100.00 ms | 50.00 / 100.00 ms |
+| Landmark detection per call | 42.40 / 55.50 ms | 43.70 / 55.40 ms |
+| Total frame processing | 62.50 / 94.10 ms | 38.30 / 87.30 ms |
+| Median throughput | 15.0 FPS | 20.0 FPS |
+
+Every-4-frames improved the measured median throughput and total-processing p95, though the 30 FPS budget is still missed. The user moved their head during the cadence-4 run and reported the rotation response felt smooth and acceptable. Keep the 4-frame cadence and 320×240 landmark input for now; repeat on other hardware before treating the result as broadly representative.
+
+### MediaPipe GPU delegate experiment
+
+The browser supports the MediaPipe GPU delegate. The service now tries GPU first, records the active backend in the panel, and logs then retries on CPU if GPU initialization fails. A fixed 30-second GPU run and a warm repeat both selected GPU; the warm run had 568 camera and 316 audio samples.
+
+| Metric | CPU, every 4 frames p50 / p95 | GPU warm, every 4 frames p50 / p95 |
+|---|---:|---:|
+| Frame interval | 50.00 / 100.00 ms | 50.00 / 83.40 ms |
+| Landmark detection per call | 43.70 / 55.40 ms | 29.50 / 41.60 ms |
+| Total frame processing | 38.30 / 87.30 ms | 41.20 / 74.70 ms |
+| Median throughput | 20.0 FPS | 20.0 FPS |
+
+The warm GPU run reduced landmark p95 by about 25% and total-processing p95 by about 14%, but did not raise median throughput above 20 FPS or meet the 30 FPS target. The first GPU run contained a single approximately 8-second stall (8,106 ms maximum total processing); in the repeat without reloading the already initialized model, the maximum was 194 ms. Treat cold-start behavior as a real unresolved risk. Keep GPU preference with the explicit CPU fallback for now, but investigate the first-inference stall before considering the GPU path production-ready. No camera frames were stored.
+
+### Next actions
+
+- [x] Make the profile capture the first 30 seconds and freeze its summary; earlier measurements used a rolling 120-sample window, and values varied during capture.
+- [x] Repeat the 320×240 landmark-input run with the same camera, audio, and scene settings; the fixed-duration result did not confirm the earlier improvement.
+- [x] Measure a fixed 30-second 640×480 landmark-input baseline with matching settings; the paired result supports keeping 320×240 as a modest provisional improvement.
+- [x] With 320×240 input held constant, compare landmark detection every 2 frames with every 4 frames; only landmark cadence changed.
+- [x] During the cadence comparison, test head turns and face movement. Record both p95 frame time/FPS and visible pose lag or loss of tracking.
+- [x] Keep the 4-frame cadence: it improved measured FPS and p95 without user-observed unacceptable lag.
+- [x] Try MediaPipe GPU inference with a CPU fallback and repeat after warm-up; the warm GPU run improved p95 but did not meet 30 FPS.
+- [ ] Investigate the GPU first-inference stall and whether inference can be initialized off the camera frame path.
+- [ ] Since head-rotation mode still misses 30 FPS, assess a lighter model or worker-based inference before more visual-pipeline changes.
+
 Commit milestone: `optimize AR Wasm pipeline`.
 
 ## Step 12: Final compatibility and documentation pass

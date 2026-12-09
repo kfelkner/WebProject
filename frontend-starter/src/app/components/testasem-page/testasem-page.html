@@ -59,6 +59,67 @@
         }
       </div>
 
+      @if (performanceSummary(); as summary) {
+        <section class="performance-panel" aria-label="Performance metrics">
+          <div class="performance-heading">
+            <div>
+              <p class="section-kicker">03 / PERFORMANCE</p>
+              <h2>30-second profile</h2>
+            </div>
+            <span>{{ (summary.captureDurationMs / 1000).toFixed(1) }}s ·
+              {{ summary.cameraSampleCount }} camera · {{ summary.audioSampleCount }} audio</span>
+          </div>
+          <div class="performance-budgets">
+            <span>Landmark backend: <strong>{{ summary.landmarkDelegate }}</strong></span>
+            <span>Median throughput: <strong>
+              {{ summary.medianFps === null ? '—' : summary.medianFps.toFixed(1) + ' FPS' }}
+            </strong></span>
+            @if (summary.meets30FpsBudget !== null) {
+              <span>30 FPS p95 budget:
+                <strong [class.performance-pass]="summary.meets30FpsBudget"
+                  [class.performance-miss]="!summary.meets30FpsBudget">
+                  {{ summary.meets30FpsBudget ? 'PASS' : 'MISS' }}
+                </strong>
+              </span>
+              <span>60 FPS p95 budget:
+                <strong [class.performance-pass]="summary.meets60FpsBudget"
+                  [class.performance-miss]="!summary.meets60FpsBudget">
+                  {{ summary.meets60FpsBudget ? 'PASS' : 'MISS' }}
+                </strong>
+              </span>
+            }
+          </div>
+          <div class="performance-table-wrap">
+            <table class="performance-table">
+              <thead>
+                <tr><th scope="col">Stage</th><th scope="col">p50 ms</th><th scope="col">p95 ms</th><th scope="col">Max ms</th></tr>
+              </thead>
+              <tbody>
+                @for (metric of summary.metrics; track metric.label) {
+                  <tr>
+                    <th scope="row">{{ metric.label }}</th>
+                    <td>{{ metric.p50Ms === null ? '—' : metric.p50Ms.toFixed(2) }}</td>
+                    <td>{{ metric.p95Ms === null ? '—' : metric.p95Ms.toFixed(2) }}</td>
+                    <td>{{ metric.maxMs === null ? '—' : metric.maxMs.toFixed(2) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="performance-note">
+            @if (performanceCaptureStatus() === 'capturing') {
+              Capturing the first 30 seconds; summary refreshes every 30 samples.
+            } @else if (performanceCaptureStatus() === 'stopped') {
+              Capture ended early when the camera stopped.
+            } @else if (performanceCaptureStatus() === 'complete') {
+              Capture complete; values are fixed for this run.
+            }
+            Browser-side CPU timings only. WebGL timings cover upload and command submission,
+            not GPU completion.
+          </p>
+        </section>
+      }
+
       <div class="action-row">
         <button class="button button-primary" type="button" (click)="startCamera()"
           [disabled]="cameraRunning() || cameraStarting()">

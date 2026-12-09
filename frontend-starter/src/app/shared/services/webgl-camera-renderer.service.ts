@@ -10,6 +10,11 @@ export interface WebglObjectOptions {
   audioIntensity: number;
 }
 
+export interface WebglRenderTimings {
+  textureUploadMs: number;
+  drawSubmissionMs: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class WebglCameraRendererService {
   private context: WebGL2RenderingContext | null = null;
@@ -135,7 +140,7 @@ export class WebglCameraRendererService {
     height: number,
     objects: readonly WebglObjectOptions[] = [],
     objectCount = objects.length,
-  ): void {
+  ): WebglRenderTimings {
     const context = this.context;
     const program = this.program;
     const texture = this.texture;
@@ -154,6 +159,7 @@ export class WebglCameraRendererService {
     context.activeTexture(context.TEXTURE0);
     context.bindTexture(context.TEXTURE_2D, texture);
     context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, false);
+    const uploadStartedAt = performance.now();
     context.texImage2D(
       context.TEXTURE_2D,
       0,
@@ -165,7 +171,9 @@ export class WebglCameraRendererService {
       context.UNSIGNED_BYTE,
       rgba,
     );
+    const textureUploadMs = performance.now() - uploadStartedAt;
 
+    const drawStartedAt = performance.now();
     context.bindBuffer(context.ARRAY_BUFFER, positionBuffer);
     this.disableVertexAttributes(context);
     const position = context.getAttribLocation(program, 'aPosition');
@@ -175,6 +183,10 @@ export class WebglCameraRendererService {
     for (let index = 0; index < objectCount; index += 1) {
       this.renderObject(objects[index]);
     }
+    return {
+      textureUploadMs,
+      drawSubmissionMs: performance.now() - drawStartedAt,
+    };
   }
 
   setObjectImage(image: HTMLImageElement): void {

@@ -8,6 +8,11 @@ export interface AudioFeatures {
   onset: number;
 }
 
+export interface AudioProcessTimings {
+  pcmTransferMs: number;
+  wasmProcessMs: number;
+}
+
 interface AudioModule {
   HEAPF32: Float32Array;
   HEAPU8: Uint8Array;
@@ -35,6 +40,10 @@ export class AudioWasmService {
   private outputPointer = 0;
   private inputPointer = 0;
   private inputSize = 0;
+  private lastProcessTimings: AudioProcessTimings = {
+    pcmTransferMs: 0,
+    wasmProcessMs: 0,
+  };
 
   async initialize(sampleRate: number, fftSize: number): Promise<void> {
     if (this.module) {
@@ -73,10 +82,15 @@ export class AudioWasmService {
       throw new Error('Wasm audio analyzer is not initialized');
     }
 
+    const transferStartedAt = performance.now();
     module.HEAPF32.set(samples, this.inputPointer >> 2);
+    const pcmTransferMs = performance.now() - transferStartedAt;
+    const processStartedAt = performance.now();
     if (module._audio_process(samples.length, this.outputPointer) !== 0) {
       throw new Error(this.readError(module));
     }
+    const wasmProcessMs = performance.now() - processStartedAt;
+    this.lastProcessTimings = { pcmTransferMs, wasmProcessMs };
     const offset = this.outputPointer >> 2;
     return {
       rms: module.HEAPF32[offset],
@@ -85,6 +99,10 @@ export class AudioWasmService {
       treble: module.HEAPF32[offset + 3],
       onset: module.HEAPF32[offset + 4],
     };
+  }
+
+  getLastProcessTimings(): AudioProcessTimings {
+    return this.lastProcessTimings;
   }
 
   reset(): void {

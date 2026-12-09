@@ -110,6 +110,138 @@ describe('TestAsemPageComponent camera lifecycle', () => {
     expect(fixture.componentInstance.cameraStarting()).toBe(false);
   });
 
+  it('reports camera percentiles and the measured frame budgets', () => {
+    const component = fixture.componentInstance;
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    component['resetPerformanceSamples']();
+    const sample = {
+      frameIntervalMs: 33.3,
+      cameraCaptureMs: 2,
+      landmarkDetectionMs: null,
+      grayscaleMs: 4,
+      picoDetectionMs: 5,
+      faceFilteringMs: 0.2,
+      displayFilterMs: 1,
+      objectUpdateMs: 0.1,
+      webglTextureUploadMs: 1.5,
+      webglDrawSubmissionMs: 0.5,
+      renderMs: 3,
+      processingMs: 20,
+    };
+
+    for (let frame = 0; frame < 30; frame += 1) {
+      component['recordCameraPerformance'](sample);
+    }
+
+    const summary = component.performanceSummary();
+    expect(summary?.cameraSampleCount).toBe(30);
+    expect(summary?.medianFps).toBe(30);
+    expect(summary?.meets30FpsBudget).toBe(true);
+    expect(summary?.meets60FpsBudget).toBe(false);
+    expect(summary?.metrics.find((metric) => metric.label === 'Total frame processing')?.p95Ms)
+      .toBe(20);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.performance-table')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Total frame processing');
+  });
+
+  it('uses the entire capture window instead of only the latest frames', () => {
+    const component = fixture.componentInstance;
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    component['resetPerformanceSamples']();
+    const sample = (processingMs: number) => ({
+      frameIntervalMs: 33.3,
+      cameraCaptureMs: 2,
+      landmarkDetectionMs: null,
+      grayscaleMs: 4,
+      picoDetectionMs: 5,
+      faceFilteringMs: 0.2,
+      displayFilterMs: 1,
+      objectUpdateMs: 0.1,
+      webglTextureUploadMs: 1.5,
+      webglDrawSubmissionMs: 0.5,
+      renderMs: 3,
+      processingMs,
+    });
+
+    for (let frame = 1; frame <= 150; frame += 1) {
+      component['recordCameraPerformance'](sample(frame));
+    }
+
+    const summary = component.performanceSummary();
+    expect(summary?.cameraSampleCount).toBe(150);
+    expect(summary?.metrics.find((metric) => metric.label === 'Total frame processing')?.p50Ms)
+      .toBe(75);
+    expect(summary?.metrics.find((metric) => metric.label === 'Total frame processing')?.p95Ms)
+      .toBe(143);
+  });
+
+  it('freezes camera and audio samples when the 30-second profile completes', () => {
+    const component = fixture.componentInstance;
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    component['resetPerformanceSamples']();
+    const sample = {
+      frameIntervalMs: 33.3,
+      cameraCaptureMs: 2,
+      landmarkDetectionMs: null,
+      grayscaleMs: 4,
+      picoDetectionMs: 5,
+      faceFilteringMs: 0.2,
+      displayFilterMs: 1,
+      objectUpdateMs: 0.1,
+      webglTextureUploadMs: 1.5,
+      webglDrawSubmissionMs: 0.5,
+      renderMs: 3,
+      processingMs: 20,
+    };
+
+    for (let frame = 0; frame < 30; frame += 1) {
+      component['recordCameraPerformance'](sample);
+    }
+    component['recordAudioPerformance'](0.1, {
+      pcmTransferMs: 0.2,
+      wasmProcessMs: 0.9,
+    });
+    expect(component.performanceCaptureStatus()).toBe('capturing');
+
+    now = 30_100;
+    component['recordCameraPerformance'](sample);
+    expect(component.performanceCaptureStatus()).toBe('complete');
+    expect(component.performanceSummary()?.captureDurationMs).toBe(30_000);
+    expect(component.performanceSummary()?.cameraSampleCount).toBe(31);
+    expect(component.performanceSummary()?.audioSampleCount).toBe(1);
+
+    component['recordCameraPerformance'](sample);
+    component['recordAudioPerformance'](0.1, {
+      pcmTransferMs: 0.2,
+      wasmProcessMs: 0.9,
+    });
+    expect(component.performanceSummary()?.cameraSampleCount).toBe(31);
+    expect(component.performanceSummary()?.audioSampleCount).toBe(1);
+  });
+
+  it('reports PCM transfer and Wasm audio processing percentiles', () => {
+    const component = fixture.componentInstance;
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    component['resetPerformanceSamples']();
+    for (let block = 0; block < 30; block += 1) {
+      component['recordAudioPerformance'](0.1, {
+        pcmTransferMs: 0.2,
+        wasmProcessMs: 0.9,
+      });
+    }
+
+    const summary = component.performanceSummary();
+    expect(summary?.audioSampleCount).toBe(30);
+    expect(summary?.metrics.find((metric) => metric.label === 'PCM transfer to Wasm')?.p95Ms)
+      .toBe(0.2);
+    expect(summary?.metrics.find((metric) => metric.label === 'Wasm audio processing')?.p95Ms)
+      .toBe(0.9);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Wasm audio processing');
+  });
+
   it('toggles club mode on the full camera display', () => {
     const component = fixture.componentInstance;
     const stage = fixture.nativeElement.querySelector('.camera-stage') as HTMLElement;
