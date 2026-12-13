@@ -1,96 +1,124 @@
-# Guitar Practice Cloud — package étudiant
+# Hard-Techno Rave Cam
 
-Ce dépôt contient uniquement les ressources nécessaires aux trois TP :
-`backend/` et `frontend-starter/`, ainsi que les sujets et documents utiles.
+A browser-based, audio-reactive camera visualizer inspired by hard techno,
+industrial techno, and underground rave aesthetics. It combines dark club
+visuals, cyan and magenta lasers, face-tracked effects, and music-driven
+movement. The visual tuning favors hard techno's driving low end and sharp
+transients, but the app can be used with other music too.
 
-## Prérequis
+## Live demo
 
-- Node.js 22 ou plus récent ;
-- un compte MongoDB Atlas par binôme ;
-- Git et un navigateur récent.
-- Un IDE de qualité
-- Recommandé : un abonnement à un 
+- **App:** [gpc-professor-evaluation.onrender.com](https://gpc-professor-evaluation.onrender.com/)
+- **Demo email:** `test1@example.com`
+- **Demo password:** `aaaaaaaa`
 
-Consulter [ATLAS_SETUP.md](ATLAS_SETUP.md) pour créer la base de données.
+The demo login is shared. Anyone with these credentials can use demo-only
+diagnostics and access the demo account's shared track library, including
+deleting tracks. Do not upload private or important audio. Render's free
+filesystem is temporary, so uploaded audio and cover images may disappear
+after a restart, redeploy, or idle sleep.
 
-## Démarrer le backend
+## How it works
 
-```bash
-cd backend
-cp .env.example .env
+1. **Play music.** Upload a track to the library and select it in Rave Cam.
+   The browser plays the audio and analyzes short PCM blocks with the
+   project's C++ audio core compiled to WebAssembly.
+2. **Turn sound into motion.** The analyzer calculates loudness (RMS), bass,
+   mid and treble energy, plus onset strength from sudden loudness rises.
+   Bass and onsets drive the main kick-like pulse; mids add horizontal sway;
+   treble adds secondary accents, float, and lighting. These are stylized
+   audio-reactive cues, not BPM detection or beat-grid synchronization.
+3. **Track the camera.** After permission is granted, Pico face detection runs
+   in WebAssembly on a reduced camera frame. Optional MediaPipe face landmarks
+   run in a Web Worker and can follow head tilt.
+4. **Render the scene.** WebGL2 displays the camera and composites the visual
+   effects, including the negative filter, 2.5D objects, and laser overlays.
+   A 2D canvas renderer is used if WebGL is unavailable or fails.
+
+Camera frames are processed in the browser and are not uploaded to the API.
+Track uploads are sent to the backend and belong to the shared demo account
+when using the public demo login.
+
+## Try it
+
+1. Sign in with the demo account above.
+2. Open **Backing tracks** and upload an audio track (MP3, WAV, OGG, or M4A).
+3. Open **Rave Cam**, allow camera access, and select your track.
+4. Start the camera, play the track, and enable **Sound-driven movement**.
+5. Try Club mode, lasers, face tracking, head rotation, and the negative filter.
+
+Camera access requires HTTPS when viewing the hosted app. The account's
+diagnostics, test-image processing, audio capture, and performance tools are
+intended for evaluation; they are not required for the main camera experience.
+
+## Technology
+
+- Angular 22 frontend and Node.js/Express API;
+- MongoDB Atlas for users and track metadata;
+- C++ audio analysis and Pico face detection compiled to WebAssembly;
+- Web Audio API, WebGL2, and optional MediaPipe Face Landmarker;
+- Render Blueprint deployment configuration in [`render.yaml`](render.yaml).
+
+## Local development
+
+Use Node.js 24.24.0 (the version in [`.node-version`](.node-version)), Git,
+a modern browser, and a MongoDB Atlas database.
+
+In PowerShell, create the backend environment file:
+
+```powershell
+Copy-Item backend\.env.example backend\.env
 ```
 
-Renseigner dans `.env` l’URI MongoDB Atlas et le secret JWT. Ne jamais publier
-ce fichier ni copier un secret dans le code Angular.
+Replace the `MONGODB_URI`, `JWT_SECRET`, and `DEMO_PASSWORD` placeholders in
+`backend\.env`. Use a separate development database rather than the live demo
+database: backend startup updates the seeded demo account's password. Never
+publish this file or put database credentials in the frontend.
 
-```bash
+Start the backend:
+
+```powershell
+Set-Location backend
 npm install
 npm start
 ```
 
-Le backend écoute normalement sur `http://localhost:3000`.
+In a second terminal, start Angular:
 
-## Démarrer le frontend
-
-Dans un autre terminal :
-
-```bash
-cd frontend-starter
+```powershell
+Set-Location frontend-starter
 npm install
 npm start
 ```
 
-Ouvrir `http://localhost:4200`. En développement, le compte de démonstration
-est `demo@example.com` / `Demo1234!`; les champs de connexion restent vides par
-défaut. Les outils de diagnostic, l'image de test et la capture audio sont
-réservés à ce compte, et ne sont pas affichés aux autres utilisateurs.
+Open `http://localhost:4200`. For local development, sign in as
+`demo@example.com` with the `DEMO_PASSWORD` set in `backend\.env`. If it is
+unset or blank, the development fallback is `Demo1234!`. Production uses a
+separately configured password.
 
-Pour une publication destinée au professeur, définir `NODE_ENV=production`,
-`JWT_SECRET` et `DEMO_PASSWORD` dans la configuration privée de l'hébergement.
-L'inscription publique est alors désactivée côté API et absente du build
-frontend. Communiquer le mot de passe de démonstration au professeur par un
-canal privé, jamais dans le dépôt.
+## Deployment notes
 
-### Déploiement Render
+The Render Blueprint builds Angular and serves it with the API on one origin.
+It uses Render's free plan, so its filesystem is temporary and the service
+spins down after 15 minutes without traffic; the first request after sleeping
+may be delayed. MongoDB Atlas stores track metadata, not the uploaded media.
+Use external or persistent storage if uploads must survive restarts.
 
-Le Blueprint [`render.yaml`](render.yaml) configure un service Node qui
-construit et sert Angular et l'API sur la même origine avec le plan gratuit.
-MongoDB Atlas conserve les métadonnées des pistes, mais les fichiers audio et
-images sont stockés sur le système de fichiers éphémère de Render. Ils peuvent
-être perdus à chaque redémarrage, redéploiement ou mise en veille après 15
-minutes sans trafic. Le service peut aussi mettre un moment à répondre à la
-première requête après sa mise en veille.
+The prebuilt Wasm files in `frontend-starter/public/wasm/` must be included in
+Git. Render copies the public assets into the Angular build but does not
+install Emscripten to regenerate them. After changing Wasm source code, rebuild
+with [`build-wasm.ps1`](wasm-benchmark-mock/build-wasm.ps1) and commit the
+generated files.
 
-Pour le premier déploiement, connectez le dépôt GitHub dans Render avec
-**New + > Blueprint**, puis fournissez `MONGODB_URI` et `DEMO_PASSWORD` dans les
-valeurs privées demandées. Render génère `JWT_SECRET`. Cette configuration ne
-crée ni instance payante ni disque persistant. Si les fichiers uploadés doivent
-survivre aux redémarrages, il faudra choisir un service payant avec disque ou
-configurer un stockage externe.
+For Atlas connectivity, allow the Render service's Frankfurt outbound IP
+ranges in Atlas **Network Access**. Find the ranges in Render under
+**Connect > Outbound**; avoid allowing all IP addresses.
 
-Les modules Wasm précompilés dans `frontend-starter/public/wasm/` doivent être
-inclus dans Git : la compilation Render copie ce dossier public, mais n'installe
-pas Emscripten pour régénérer les modules.
+## Project documentation
 
-Avant le premier démarrage, vérifiez dans MongoDB Atlas que l'accès réseau
-autorise les plages d'adresses sortantes Render pour la région du service.
-Vous les trouverez dans Render, dans **Connect > Outbound**. Évitez d'ouvrir
-l'accès à toutes les adresses IP si une liste d'autorisation peut être utilisée.
-
-## Documents de travail
-
-- [SUJET_ETUDIANT_TP1.md](SUJET_ETUDIANT_TP1.md), [SUJET_ETUDIANT_TP2.md](SUJET_ETUDIANT_TP2.md) et [SUJET_ETUDIANT_TP3.md](SUJET_ETUDIANT_TP3.md) : missions des trois séances ;
-- [API_CONTRACT.md](API_CONTRACT.md) : endpoints, authentification et formats échangés ;
-- [RAPPORT_IA_MODELE.md](RAPPORT_IA_MODELE.md) : modèle de compte rendu.
-- [CONSEILS_POUR_UTIISER_ASSISTANT_AI.md](CONSEILS_POUR_UTIISER_ASSISTANT_AI.md) : utiliser correctement un assistant IA, quel que soit l’outil choisi.
-
-Le backend contient également ses propres consignes pour les assistants :
-[`backend/AGENTS.md`](backend/AGENTS.md), [`backend/CLAUDE.md`](backend/CLAUDE.md),
-[`backend/GEMINI.md`](backend/GEMINI.md) et
-[`backend/best-practices.md`](backend/best-practices.md). Elles couvrent
-Node.js, Express, Mongoose, MongoDB, l’authentification, Multer, les uploads,
-les logs et les tests.
-
-Les fichiers audio présents dans `frontend-starter/fichiers-audio-de-test/` sont
-des fixtures fournies pour les essais. Aucun fichier uploadé, dossier de
-dépendances (`node_modules`), fichier `.env` ou identifiant local n’est inclus.
+- [`API_CONTRACT.md`](API_CONTRACT.md): API routes and request/response formats.
+- [`wasm-benchmark-mock/ARCHITECTURE.md`](wasm-benchmark-mock/ARCHITECTURE.md):
+  camera, face-detection, and Wasm architecture.
+- [`wasm-benchmark-mock/AUDIO.md`](wasm-benchmark-mock/AUDIO.md): audio features
+  and how they drive the visualizer.
+- [`plans/`](plans/): project architecture, risks, benchmarks, and phased plans.
