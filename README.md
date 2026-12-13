@@ -51,6 +51,26 @@ L'inscription publique est alors désactivée côté API et absente du build
 frontend. Communiquer le mot de passe de démonstration au professeur par un
 canal privé, jamais dans le dépôt.
 
+### Déploiement Render
+
+Le Blueprint [`render.yaml`](render.yaml) configure un service Node qui
+construit et sert Angular et l'API sur la même origine. Il réserve un disque
+persistant de 1 Go pour `backend/data/uploads`; MongoDB Atlas conserve les
+métadonnées des pistes. Pour le premier déploiement, connectez le dépôt GitHub
+dans Render avec **New + > Blueprint**, puis fournissez `MONGODB_URI` et
+`DEMO_PASSWORD` dans les valeurs privées demandées. Render génère
+`JWT_SECRET`. Le service utilise une instance payante minimale, car les
+services gratuits ne prennent pas en charge les disques persistants.
+
+Avant le premier démarrage, vérifiez dans MongoDB Atlas que l'accès réseau
+autorise les plages d'adresses sortantes Render pour la région du service.
+Vous les trouverez dans Render, dans **Connect > Outbound**. Évitez d'ouvrir
+l'accès à toutes les adresses IP si une liste d'autorisation peut être utilisée.
+
+Les fichiers sur disque ne sont disponibles qu'à ce service, et Render ne
+permet pas de mettre à l'échelle horizontalement un service qui a un disque.
+Vérifiez le prix actuel de l'instance et du stockage avant de créer le service.
+
 ## Documents de travail
 
 - [SUJET_ETUDIANT_TP1.md](SUJET_ETUDIANT_TP1.md), [SUJET_ETUDIANT_TP2.md](SUJET_ETUDIANT_TP2.md) et [SUJET_ETUDIANT_TP3.md](SUJET_ETUDIANT_TP3.md) : missions des trois séances ;

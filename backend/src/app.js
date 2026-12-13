@@ -6,12 +6,17 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { User } from "./models/User.js";
 import { Track } from "./models/Track.js";
 
 // Les fichiers audio restent sur le disque du serveur dans ce TP.
 // MongoDB ne conserve que leurs métadonnées : titre, nom, taille, etc.
-const UPLOADS = path.resolve("data/uploads");
+const UPLOADS = path.resolve(process.env.UPLOADS_DIR || "data/uploads");
+const FRONTEND_DIST = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../frontend-starter/dist/gpc/browser",
+);
 
 try {
   // mkdirSync est utilisé au démarrage : l'application doit disposer de ce
@@ -142,7 +147,7 @@ const upload = multer({
  * Cette séparation permet au serveur réel et aux tests de créer la même
  * application. Le port est ouvert uniquement dans server.js.
  */
-export function createApp() {
+export function createApp({ frontendDistDir = FRONTEND_DIST } = {}) {
   const app = express();
 
   // Journaliser la fin de chaque requête permet de suivre méthode, URL,
@@ -527,6 +532,43 @@ export function createApp() {
       next(error);
     }
   });
+
+  if (process.env.NODE_ENV === "production") {
+    const frontendIndex = path.join(frontendDistDir, "index.html");
+    if (!fs.existsSync(frontendIndex)) {
+      const error = new Error(
+        `Frontend build not found at ${frontendIndex}. Build frontend-starter before starting production.`,
+      );
+      console.error("[startup] Angular production build is missing", error);
+      throw error;
+    }
+
+    const serveFrontendAssets = express.static(frontendDistDir, { index: false });
+    app.use((req, res, next) => {
+      if (req.path === "/api" || req.path.startsWith("/api/")) {
+        return next();
+      }
+      return serveFrontendAssets(req, res, next);
+    });
+
+    app.use((req, res, next) => {
+      if (
+        req.method !== "GET" ||
+        req.path === "/api" ||
+        req.path.startsWith("/api/") ||
+        path.extname(req.path) ||
+        !req.accepts("html")
+      ) {
+        return next();
+      }
+
+      res.sendFile(frontendIndex, (error) => {
+        if (error) {
+          next(error);
+        }
+      });
+    });
+  }
 
   /** Gestionnaire central des erreurs connues de l'application. */
   app.use((error, _req, res, next) => {
