@@ -2,21 +2,15 @@ services:
   - type: web
     name: gpc-professor-evaluation
     runtime: node
-    plan: 0.5c-512mb
+    plan: free
     region: frankfurt
     buildCommand: npm ci --prefix backend && npm ci --prefix frontend-starter && npm run build --prefix frontend-starter
     startCommand: cd backend && npm run start:local
     healthCheckPath: /api/health
     autoDeployTrigger: commit
-    disk:
-      name: gpc-uploads
-      mountPath: /opt/render/project/src/backend/data/uploads
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
-      - key: UPLOADS_DIR
-        value: /opt/render/project/src/backend/data/uploads
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
