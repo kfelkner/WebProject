@@ -97,7 +97,9 @@ The build script copies these files and the `facefinder` cascade into:
 frontend-starter/public/wasm/
 ```
 
-These generated files are ignored by Git.
+The directory also contains the generated audio module. These deployment
+assets are checked in so Render can build the Angular app without installing
+Emscripten. Regenerate and commit them after changing the Wasm sources.
 
 ## Angular Wasm loading
 

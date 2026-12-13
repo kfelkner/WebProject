@@ -68,6 +68,10 @@ crée ni instance payante ni disque persistant. Si les fichiers uploadés doiven
 survivre aux redémarrages, il faudra choisir un service payant avec disque ou
 configurer un stockage externe.
 
+Les modules Wasm précompilés dans `frontend-starter/public/wasm/` doivent être
+inclus dans Git : la compilation Render copie ce dossier public, mais n'installe
+pas Emscripten pour régénérer les modules.
+
 Avant le premier démarrage, vérifiez dans MongoDB Atlas que l'accès réseau
 autorise les plages d'adresses sortantes Render pour la région du service.
 Vous les trouverez dans Render, dans **Connect > Outbound**. Évitez d'ouvrir
