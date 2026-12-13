@@ -4,7 +4,8 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    buildCommand: npm ci --prefix backend && npm ci --prefix frontend-starter && npm run build --prefix frontend-starter
+    # Render sets NODE_ENV=production while building; Angular CLI is a dev dependency.
+    buildCommand: npm ci --prefix backend && npm ci --include=dev --prefix frontend-starter && npm run build --prefix frontend-starter
     startCommand: cd backend && npm run start:local
     healthCheckPath: /api/health
     autoDeployTrigger: commit
